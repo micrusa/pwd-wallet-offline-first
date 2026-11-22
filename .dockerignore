@@ -1,0 +1,15 @@
+**
+!Cargo.toml
+!Cargo.lock
+!server/
+!server/Cargo.toml
+!server/src/
+!server/src/**
+!vault-core/
+!vault-core/Cargo.toml
+!vault-core/src/
+!vault-core/src/**
+!desktop/
+!desktop/Cargo.toml
+!desktop/src/
+!desktop/src/main.rs

@@ -1,0 +1,12 @@
+services:
+  server:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${PWDWALLET_PORT:-3000}:3000"
+    volumes:
+      - vault-data:/data
+    restart: unless-stopped
+
+volumes:
+  vault-data:

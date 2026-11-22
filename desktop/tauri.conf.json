@@ -1,0 +1,11 @@
+{
+  "productName": "Password Wallet",
+  "version": "0.1.0",
+  "identifier": "ch.unibas.pwdwallet",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "Password Wallet", "width": 720, "height": 600, "minWidth": 340 }],
+    "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost" }
+  }
+}

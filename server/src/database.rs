@@ -1,0 +1,63 @@
+use std::{path::Path, time::Duration};
+
+use sea_orm::{
+    ConnectionTrait, DatabaseConnection, DbBackend, DbErr, SqlxSqliteConnector, Statement, Value,
+    sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+};
+
+use crate::error::{ResultApi, not_found};
+
+pub(crate) async fn open(path: &Path) -> Result<DatabaseConnection, DbErr> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .busy_timeout(Duration::from_secs(5));
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .map_err(|error| DbErr::Conn(sea_orm::RuntimeErr::SqlxError(error)))?;
+    let db = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
+    for ddl in [
+        "PRAGMA foreign_keys = ON",
+        "CREATE TABLE IF NOT EXISTS vault (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            vault_id TEXT NOT NULL,
+            public_key BLOB NOT NULL
+        )",
+        "CREATE TABLE IF NOT EXISTS clients (
+            client_id TEXT PRIMARY KEY NOT NULL
+        )",
+        "CREATE TABLE IF NOT EXISTS entries (
+            id TEXT PRIMARY KEY NOT NULL,
+            updated_at INTEGER NOT NULL,
+            updated_by TEXT NOT NULL,
+            format INTEGER,
+            envelope BLOB
+        )",
+        "CREATE TABLE IF NOT EXISTS client_queue (
+            client_id TEXT NOT NULL REFERENCES clients(client_id) ON DELETE CASCADE,
+            entry_id TEXT NOT NULL,
+            PRIMARY KEY (client_id, entry_id)
+        )",
+        "CREATE TABLE IF NOT EXISTS challenges (
+            nonce BLOB PRIMARY KEY NOT NULL,
+            expiry INTEGER NOT NULL
+        )",
+    ] {
+        db.execute_unprepared(ddl).await?;
+    }
+    Ok(db)
+}
+
+pub(crate) async fn load_vault(db: &impl ConnectionTrait) -> ResultApi<(String, Vec<u8>)> {
+    let row = db
+        .query_one(sql("SELECT vault_id, public_key FROM vault", []))
+        .await?
+        .ok_or_else(not_found)?;
+    Ok((row.try_get("", "vault_id")?, row.try_get("", "public_key")?))
+}
+
+pub(crate) fn sql(query: &str, values: impl IntoIterator<Item = Value>) -> Statement {
+    Statement::from_sql_and_values(DbBackend::Sqlite, query, values)
+}

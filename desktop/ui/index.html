@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Password Wallet</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1>Password Wallet</h1>
+      </div>
+      <div class="topbar-actions">
+        <span id="sync-pill" class="pill" hidden></span>
+        <button id="sync-now" class="btn ghost sm" type="button" hidden>Sync</button>
+        <button id="open-settings" class="btn ghost sm" type="button" hidden>Settings</button>
+        <button id="lock" class="btn ghost sm" type="button" hidden>Lock</button>
+      </div>
+    </header>
+
+    <div id="error" class="alert" role="alert" hidden></div>
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <!-- Setup (no local vault yet) -->
+    <section id="setup-view" class="card narrow" hidden>
+      <div class="tabs" role="tablist">
+        <button id="tab-create" class="tab active" type="button" role="tab" aria-selected="true">New vault</button>
+        <button id="tab-restore" class="tab" type="button" role="tab" aria-selected="false">Restore from server</button>
+      </div>
+
+      <form id="create-form" class="stack">
+        <p class="muted">Create a local vault protected by a password on this device.</p>
+        <label class="field">
+          <span>Local password</span>
+          <input id="create-password" type="password" autocomplete="new-password" required>
+        </label>
+        <label class="field">
+          <span>Confirm password</span>
+          <input id="create-confirm" type="password" autocomplete="new-password" required>
+        </label>
+        <button class="btn primary full" type="submit">Create vault</button>
+      </form>
+
+      <form id="restore-form" class="stack" hidden>
+        <p class="muted">Restore your vault from a sync server using your Shamir recovery shares.</p>
+        <label class="field">
+          <span>Server URL</span>
+          <input id="restore-url" type="url" placeholder="http://127.0.0.1:3000" required>
+        </label>
+        <div id="restore-shares" class="stack"></div>
+        <p id="restore-share-hint" class="muted small"></p>
+        <label class="field">
+          <span>New local password</span>
+          <input id="restore-password" type="password" autocomplete="new-password" required>
+        </label>
+        <label class="field">
+          <span>Confirm local password</span>
+          <input id="restore-confirm" type="password" autocomplete="new-password" required>
+        </label>
+        <button class="btn primary full" type="submit">Restore vault</button>
+      </form>
+    </section>
+
+    <!-- Unlock (local vault exists) -->
+    <section id="unlock-view" class="card narrow" hidden>
+      <h2>Unlock vault</h2>
+      <p class="muted">Enter this device's local password to decrypt your vault.</p>
+      <form id="unlock-form" class="stack">
+        <label class="field">
+          <span>Local password</span>
+          <input id="unlock-password" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="btn primary full" type="submit">Unlock</button>
+      </form>
+      <div class="auth-links">
+        <button id="show-recover" class="link-btn" type="button">Forgot password? Recover with shares</button>
+        <button id="delete-local" class="link-btn danger-text" type="button">Reset local vault</button>
+      </div>
+    </section>
+
+    <!-- Offline local password recovery -->
+    <section id="recover-view" class="card narrow" hidden>
+      <h2>Recover local vault</h2>
+      <p class="muted">Enter your Shamir recovery shares to set a new local password.</p>
+      <form id="recover-form" class="stack">
+        <div id="recover-shares" class="stack"></div>
+        <p id="recover-share-hint" class="muted small"></p>
+        <label class="field">
+          <span>New local password</span>
+          <input id="recover-password" type="password" autocomplete="new-password" required>
+        </label>
+        <label class="field">
+          <span>Confirm new password</span>
+          <input id="recover-confirm" type="password" autocomplete="new-password" required>
+        </label>
+        <div class="row">
+          <button class="btn primary" type="submit">Set new password</button>
+          <button id="cancel-recover" class="btn" type="button">Cancel</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Main unlocked vault view -->
+    <section id="vault-view" hidden>
+      <div class="toolbar">
+        <input id="search" class="search" type="search" placeholder="Search entries…" autocomplete="off">
+        <button id="add" class="btn primary" type="button">+ New entry</button>
+      </div>
+      <div id="empty" class="empty-state" hidden>
+        <p class="muted">No entries yet.</p>
+        <p class="muted small">Add your first password to get started.</p>
+      </div>
+      <div id="no-results" class="empty-state" hidden>
+        <p class="muted">No matching entries.</p>
+      </div>
+      <ul id="entries" class="entry-list"></ul>
+    </section>
+
+    <!-- Entry editor -->
+    <section id="editor-view" class="card" hidden>
+      <div class="section-head">
+        <h2 id="editor-title">New entry</h2>
+        <button id="cancel" class="btn ghost sm" type="button">Back</button>
+      </div>
+      <form id="editor" class="stack">
+        <label class="field">
+          <span>Title</span>
+          <input id="title" placeholder="e.g. GitHub" required>
+        </label>
+        <label class="field">
+          <span>Username</span>
+          <input id="username" placeholder="user@example.com" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <div class="input-group">
+            <input id="password" class="mono" type="password" autocomplete="off" required>
+            <button id="reveal" class="btn icon-btn" type="button" title="Show password" aria-label="Show password">
+              <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+              <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/>
+                <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+                <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+                <path d="m2 2 20 20"/>
+              </svg>
+            </button>
+            <button id="generate" class="btn icon-btn" type="button" title="Generate password" aria-label="Generate password">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+                <path d="M21 3v5h-5"/>
+              </svg>
+            </button>
+            <button id="copy" class="btn icon-btn" type="button" title="Copy password" aria-label="Copy password" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+              </svg>
+            </button>
+          </div>
+        </label>
+        <div class="row space-between">
+          <button class="btn primary" type="submit">Save</button>
+          <button id="delete" class="btn danger" type="button" hidden>Delete</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Settings (Sync + Shamir recovery shares) -->
+    <section id="settings-view" class="stack-lg" hidden>
+      <div class="section-head">
+        <h2>Settings</h2>
+        <button id="close-settings" class="btn ghost sm" type="button">Back</button>
+      </div>
+
+      <div class="card stack">
+        <h3>Sync server</h3>
+        <form id="enable-sync" class="stack">
+          <p class="muted">Connect a single-vault sync server to replicate encrypted updates across devices.</p>
+          <label class="field">
+            <span>Server URL</span>
+            <input id="enable-url" type="url" placeholder="http://127.0.0.1:3000" required>
+          </label>
+          <button class="btn primary" type="submit">Enable sync</button>
+        </form>
+        <div id="sync-account" class="stack" hidden>
+          <label class="field">
+            <span>Connected server</span>
+            <input id="server-url" class="mono" readonly>
+          </label>
+          <p id="sync-detail" class="muted small"></p>
+        </div>
+      </div>
+
+      <div class="card stack">
+        <h3>Recovery shares (Shamir)</h3>
+        <p class="muted">Split your master key into recovery shares and store them separately. Any required number of shares can restore this vault on a new device or reset a forgotten local password.</p>
+        <div class="grid-2">
+          <label class="field">
+            <span>Required shares</span>
+            <input id="share-threshold" type="number" min="2" max="20" value="2" required>
+          </label>
+          <label class="field">
+            <span>Total shares</span>
+            <input id="share-total" type="number" min="2" max="20" value="3" required>
+          </label>
+        </div>
+        <div class="row">
+          <button id="generate-shares" class="btn" type="button">Generate shares</button>
+          <button id="hide-shares" class="btn ghost" type="button" hidden>Hide shares</button>
+        </div>
+        <p id="shares-summary" class="muted small" hidden></p>
+        <div id="recovery-shares" class="stack" hidden></div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
