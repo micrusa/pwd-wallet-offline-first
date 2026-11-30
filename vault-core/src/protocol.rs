@@ -162,3 +162,108 @@ pub fn random_nonce() -> Result<[u8; 32], crate::Error> {
     crate::crypto::random(&mut nonce)?;
     Ok(nonce)
 }
+
+// --------------------------------------------------
+// Device management
+// --------------------------------------------------
+
+pub const MAX_DEVICE_NAME_LENGTH: usize = 64;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DeviceInfo {
+    pub client_id: String,
+    pub device_name: String,
+    pub last_seen: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DeviceListRequest {
+    pub vault_id: String,
+    pub client_id: String,
+    pub nonce: [u8; 32],
+    pub signature: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DeviceListReply {
+    pub devices: Vec<DeviceInfo>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DeviceRenameRequest {
+    pub vault_id: String,
+    pub client_id: String,
+    pub target_client_id: String,
+    pub device_name: String,
+    pub nonce: [u8; 32],
+    pub signature: Vec<u8>,
+}
+
+impl DeviceRenameRequest {
+    pub fn valid(&self) -> bool {
+        Uuid::parse_str(&self.vault_id).is_ok()
+            && Uuid::parse_str(&self.client_id).is_ok()
+            && Uuid::parse_str(&self.target_client_id).is_ok()
+            && !self.device_name.trim().is_empty()
+            && self.device_name.chars().count() <= MAX_DEVICE_NAME_LENGTH
+            && !self.device_name.chars().any(char::is_control)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DeviceRemoveRequest {
+    pub vault_id: String,
+    pub client_id: String,
+    pub target_client_id: String,
+    pub nonce: [u8; 32],
+    pub signature: Vec<u8>,
+}
+
+impl DeviceRemoveRequest {
+    pub fn valid(&self) -> bool {
+        Uuid::parse_str(&self.vault_id).is_ok()
+            && Uuid::parse_str(&self.client_id).is_ok()
+            && Uuid::parse_str(&self.target_client_id).is_ok()
+            && self.client_id != self.target_client_id
+    }
+}
+
+pub fn device_list_message(
+    vault_id: &str,
+    client_id: &str,
+    nonce: &[u8; 32],
+) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&("pwdwallet/v1/devices/list", vault_id, client_id, nonce))
+}
+
+pub fn device_rename_message(
+    vault_id: &str,
+    client_id: &str,
+    target_client_id: &str,
+    device_name: &str,
+    nonce: &[u8; 32],
+) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&(
+        "pwdwallet/v1/devices/rename",
+        vault_id,
+        client_id,
+        target_client_id,
+        device_name,
+        nonce,
+    ))
+}
+
+pub fn device_remove_message(
+    vault_id: &str,
+    client_id: &str,
+    target_client_id: &str,
+    nonce: &[u8; 32],
+) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&(
+        "pwdwallet/v1/devices/remove",
+        vault_id,
+        client_id,
+        target_client_id,
+        nonce,
+    ))
+}

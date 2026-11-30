@@ -48,10 +48,14 @@ pub(crate) async fn register(
         }
     }
     tx.execute(sql(
-        "INSERT OR IGNORE INTO clients (client_id) VALUES (?)",
+        "INSERT INTO clients (client_id, last_seen)
+         VALUES (?, unixepoch())
+         ON CONFLICT(client_id) DO UPDATE SET
+             last_seen = excluded.last_seen",
         [registration.client_id.as_str().into()],
     ))
     .await?;
+
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -30,11 +30,16 @@ pub(crate) async fn snapshot(
     )?;
     consume_challenge(&tx, &request.nonce).await?;
 
+    // Register client or update its last seen timestamp.
     tx.execute(sql(
-        "INSERT OR IGNORE INTO clients (client_id) VALUES (?)",
+        "INSERT INTO clients (client_id, last_seen)
+         VALUES (?, unixepoch())
+         ON CONFLICT(client_id) DO UPDATE SET
+             last_seen = excluded.last_seen",
         [request.client_id.as_str().into()],
     ))
     .await?;
+
     tx.execute(sql(
         "DELETE FROM client_queue WHERE client_id = ?",
         [request.client_id.as_str().into()],
@@ -72,13 +77,22 @@ pub(crate) async fn sync(
     }
     verify(
         &public_key,
-        &sync_message(&vault_id, &request.client_id, &request.nonce, &request.updates)?,
+        &sync_message(
+            &vault_id,
+            &request.client_id,
+            &request.nonce,
+            &request.updates,
+        )?,
         &request.signature,
     )?;
     consume_challenge(&tx, &request.nonce).await?;
 
+    // Register client or update its last seen timestamp.
     tx.execute(sql(
-        "INSERT OR IGNORE INTO clients (client_id) VALUES (?)",
+        "INSERT INTO clients (client_id, last_seen)
+         VALUES (?, unixepoch())
+         ON CONFLICT(client_id) DO UPDATE SET
+             last_seen = excluded.last_seen",
         [request.client_id.as_str().into()],
     ))
     .await?;
@@ -119,6 +133,15 @@ pub(crate) async fn ack(
         &request.signature,
     )?;
     consume_challenge(&tx, &request.nonce).await?;
+
+    // Update the last seen timestamp of the acknowledging client.
+    tx.execute(sql(
+        "UPDATE clients
+         SET last_seen = unixepoch()
+         WHERE client_id = ?",
+        [request.client_id.as_str().into()],
+    ))
+    .await?;
 
     for ack in request.acks {
         // Only remove from queue if the server doesn't have an even newer version.
@@ -166,7 +189,12 @@ async fn apply_update(
                 // Idempotent retry of the exact same update: nothing to do.
                 return Ok(());
             }
-            lww_wins(update.updated_at, &update.updated_by, current_at, &current_by)
+            lww_wins(
+                update.updated_at,
+                &update.updated_by,
+                current_at,
+                &current_by,
+            )
         }
     };
 

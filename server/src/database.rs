@@ -12,12 +12,15 @@ pub(crate) async fn open(path: &Path) -> Result<DatabaseConnection, DbErr> {
         .filename(path)
         .create_if_missing(true)
         .busy_timeout(Duration::from_secs(5));
+
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(options)
         .await
         .map_err(|error| DbErr::Conn(sea_orm::RuntimeErr::SqlxError(error)))?;
+
     let db = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
+
     for ddl in [
         "PRAGMA foreign_keys = ON",
         "CREATE TABLE IF NOT EXISTS vault (
@@ -47,6 +50,35 @@ pub(crate) async fn open(path: &Path) -> Result<DatabaseConnection, DbErr> {
     ] {
         db.execute_unprepared(ddl).await?;
     }
+
+    // Device management migration
+    let columns = db.query_all(sql("PRAGMA table_info(clients)", [])).await?;
+
+    let mut has_device_name = false;
+    let mut has_last_seen = false;
+
+    for column in columns {
+        let name: String = column.try_get("", "name")?;
+
+        match name.as_str() {
+            "device_name" => has_device_name = true,
+            "last_seen" => has_last_seen = true,
+            _ => {}
+        }
+    }
+
+    if !has_device_name {
+        db.execute_unprepared(
+            "ALTER TABLE clients ADD COLUMN device_name TEXT NOT NULL DEFAULT 'Unknown device'",
+        )
+        .await?;
+    }
+
+    if !has_last_seen {
+        db.execute_unprepared("ALTER TABLE clients ADD COLUMN last_seen INTEGER")
+            .await?;
+    }
+
     Ok(db)
 }
 
@@ -55,6 +87,7 @@ pub(crate) async fn load_vault(db: &impl ConnectionTrait) -> ResultApi<(String, 
         .query_one(sql("SELECT vault_id, public_key FROM vault", []))
         .await?
         .ok_or_else(not_found)?;
+
     Ok((row.try_get("", "vault_id")?, row.try_get("", "public_key")?))
 }
 
