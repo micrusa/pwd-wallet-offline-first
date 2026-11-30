@@ -1,4 +1,5 @@
 import { byId, clearError, failureMessage, invoke, showToast, task } from "./ui.js";
+import { refreshDevices } from "./devices.js";
 
 const syncPill = byId("sync-pill");
 const syncNowBtn = byId("sync-now");
@@ -112,6 +113,7 @@ byId("enable-sync").addEventListener("submit", task(async () => {
   showSyncState(await invoke("sync_state"));
   showToast("Sync enabled.");
   scheduleSync();
+  void refreshDevices();
 }));
 
 syncNowBtn.addEventListener("click", () => scheduleSync());

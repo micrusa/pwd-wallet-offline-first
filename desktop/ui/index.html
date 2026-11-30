@@ -198,6 +198,39 @@
         </div>
       </div>
 
+
+      <div class="card stack" id="device-management">
+        <div class="row space-between">
+          <h3>Registered devices</h3>
+          <button
+                  id="refresh-devices"
+                  class="btn sm"
+                  type="button"
+          >
+            Refresh
+          </button>
+        </div>
+
+        <p class="muted">
+          Manage devices connected to your sync server.
+        </p>
+
+        <p
+                id="device-status"
+                class="muted small"
+                role="status"
+        ></p>
+
+        <ul id="device-list" class="device-list"></ul>
+
+        <p class="muted small">
+          Removing a device clears its pending server
+          updates but does not delete its local vault.
+          Devices that still possess the vault secret
+          can reconnect.
+        </p>
+      </div>
+
       <div class="card stack">
         <h3>Recovery shares (Shamir)</h3>
         <p class="muted">Split your master key into recovery shares and store them separately. Any required number of shares can restore this vault on a new device or reset a forgotten local password.</p>

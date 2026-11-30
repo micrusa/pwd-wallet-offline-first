@@ -35,6 +35,10 @@ fn main() {
             commands::sync::enable_sync,
             commands::sync::sync_state,
             commands::sync::sync_now,
+            commands::devices::current_device_id,
+            commands::devices::list_devices,
+            commands::devices::rename_device,
+            commands::devices::remove_device,
         ])
         .run(tauri::generate_context!())
         .expect("could not start Password Wallet");

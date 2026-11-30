@@ -1,3 +1,4 @@
+pub(crate) mod devices;
 pub(crate) mod entries;
 pub(crate) mod recovery;
 pub(crate) mod sync;

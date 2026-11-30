@@ -1,3 +1,4 @@
+import { refreshDevices, resetDevices } from "./devices.js";
 import { byId, clearError, invoke, task } from "./ui.js";
 import { confirmDiscardChanges, resetEntries, showEntries } from "./entries.js";
 import { startSync, stopSync } from "./sync.js";
@@ -44,6 +45,7 @@ function showAuth(exists) {
   stopSync();
   resetEntries();
   resetRecovery();
+  resetDevices();
   settingsView.hidden = true;
   lockBtn.hidden = true;
   settingsBtn.hidden = true;
@@ -155,10 +157,12 @@ settingsBtn.addEventListener("click", task(() => {
   byId("vault-view").hidden = true;
   byId("editor-view").hidden = true;
   settingsView.hidden = false;
+  void refreshDevices();
 }));
 
 byId("close-settings").addEventListener("click", task(async () => {
   resetRecovery();
+  resetDevices();
   settingsView.hidden = true;
   await showEntries();
 }));

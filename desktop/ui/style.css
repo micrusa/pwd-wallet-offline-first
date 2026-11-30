@@ -420,3 +420,88 @@ input[readonly] {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* Device management */
+
+.device-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.device-list:empty {
+  display: none;
+}
+
+.device-item {
+  padding: 12px;
+}
+
+.device-item + .device-item {
+  border-top: 1px solid var(--border);
+}
+
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.device-meta {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.device-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.device-current {
+  font-size: 12px;
+  color: var(--ok);
+}
+
+.device-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.device-rename {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.device-rename input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 480px) {
+  .device-row {
+    flex-wrap: wrap;
+  }
+
+  .device-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .device-rename {
+    flex-wrap: wrap;
+  }
+
+  .device-rename input {
+    flex-basis: 100%;
+  }
+}
