@@ -2,6 +2,17 @@ use sea_orm::DbErr;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("Configure synchronization before managing devices")]
+    SyncNotConfigured,
+
+    #[error("Enter a valid device name (1-64 characters)")]
+    InvalidDeviceName,
+
+    #[error("Device no longer exists")]
+    DeviceNotFound,
+
+    #[error("You cannot remove the current device")]
+    CannotRemoveCurrentDevice,
     #[error("A vault already exists")]
     AlreadyExists,
     #[error("Create a vault first")]
@@ -30,7 +41,9 @@ pub enum Error {
     RecoveryServerRequired,
     #[error("The server rejected vault authentication")]
     Authentication,
-    #[error("The server already contains a different vault. To connect to it, restore with your recovery shares.")]
+    #[error(
+        "The server already contains a different vault. To connect to it, restore with your recovery shares."
+    )]
     RegistrationConflict,
     #[error("The sync server returned HTTP {0}")]
     ServerStatus(u16),

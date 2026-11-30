@@ -1,3 +1,4 @@
+mod devices;
 mod recovery;
 mod remote;
 
@@ -35,10 +36,8 @@ impl Vault {
         self.check_local_vault(&tx).await?;
         check_existing_entry_sizes(&tx).await?;
         store_url(&tx, &remote.url).await?;
-        tx.execute_unprepared(
-            "INSERT OR IGNORE INTO outbox (entry_id) SELECT id FROM entries",
-        )
-        .await?;
+        tx.execute_unprepared("INSERT OR IGNORE INTO outbox (entry_id) SELECT id FROM entries")
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -162,7 +161,12 @@ pub(super) async fn apply_lww(db: &impl ConnectionTrait, update: &EntryUpdate) -
         Some(row) => {
             let current_at: i64 = row.try_get("", "updated_at")?;
             let current_by: String = row.try_get("", "updated_by")?;
-            lww_wins(update.updated_at, &update.updated_by, current_at, &current_by)
+            lww_wins(
+                update.updated_at,
+                &update.updated_by,
+                current_at,
+                &current_by,
+            )
         }
     };
     if should_apply {

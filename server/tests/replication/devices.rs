@@ -602,3 +602,222 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
 
     server.stop().await;
 }
+
+#[tokio::test]
+async fn vault_client_supports_device_management() {
+    use super::support::{LOCAL_PASSWORD, SECRET, fields};
+    use vault_core::{Error, VaultStore};
+
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("server.sqlite");
+
+    let server = Server::start(pwdwallet_server::app(&path).await.unwrap(), None).await;
+
+    // Create the first local vault.
+    let store_a = VaultStore::open(&dir.path().join("a.sqlite"))
+        .await
+        .unwrap();
+
+    let vault_a = store_a.create(LOCAL_PASSWORD).await.unwrap();
+
+    // Device management requires a configured sync server.
+    assert!(matches!(
+        vault_a.list_devices().await,
+        Err(Error::SyncNotConfigured)
+    ));
+
+    // Enable synchronization.
+    vault_a.enable_sync(&server.url()).await.unwrap();
+
+    let id_a = vault_a.current_device_id().to_string();
+
+    // Create and synchronize an encrypted entry.
+    let original = vault_a.add(&fields(SECRET)).await.unwrap();
+
+    vault_a.sync().await.unwrap();
+
+    // Initially, only device A should exist.
+    let devices = vault_a.list_devices().await.unwrap();
+
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].client_id, id_a);
+    assert!(devices[0].last_seen.is_some());
+
+    // Rename the current device.
+    vault_a.rename_device(&id_a, "MacBook").await.unwrap();
+
+    let devices = vault_a.list_devices().await.unwrap();
+
+    assert_eq!(devices[0].device_name, "MacBook");
+
+    // Create recovery shares for the second device.
+    let shares = vault_a.recovery_shares(2, 3).await.unwrap();
+
+    let store_b = VaultStore::open(&dir.path().join("b.sqlite"))
+        .await
+        .unwrap();
+
+    let vault_b = store_b
+        .recover(
+            &[&shares[0], &shares[1]],
+            "device-b-local",
+            Some(&server.url()),
+        )
+        .await
+        .unwrap();
+
+    let id_b = vault_b.current_device_id().to_string();
+
+    assert_ne!(id_a, id_b);
+
+    // Verify that device B can decrypt the original entry.
+    assert_eq!(vault_b.get(&original).await.unwrap().password, SECRET);
+
+    // Both devices should now be registered.
+    let devices = vault_a.list_devices().await.unwrap();
+
+    assert_eq!(devices.len(), 2);
+
+    assert!(devices.iter().any(|d| d.client_id == id_a));
+    assert!(devices.iter().any(|d| d.client_id == id_b));
+
+    // Rename the second device.
+    vault_a.rename_device(&id_b, "Desktop PC").await.unwrap();
+
+    // The updated name must also be visible from device B.
+    let devices = vault_b.list_devices().await.unwrap();
+
+    assert!(
+        devices
+            .iter()
+            .any(|d| { d.client_id == id_b && d.device_name == "Desktop PC" })
+    );
+
+    // Reject empty or whitespace-only device names.
+    assert!(matches!(
+        vault_a.rename_device(&id_b, "").await,
+        Err(Error::InvalidDeviceName)
+    ));
+
+    assert!(matches!(
+        vault_a.rename_device(&id_b, "   ").await,
+        Err(Error::InvalidDeviceName)
+    ));
+
+    // Reject excessively long device names.
+    let long_name = "x".repeat(65);
+
+    assert!(matches!(
+        vault_a.rename_device(&id_b, &long_name).await,
+        Err(Error::InvalidDeviceName)
+    ));
+
+    // Reject control characters.
+    assert!(matches!(
+        vault_a.rename_device(&id_b, "Invalid\nName").await,
+        Err(Error::InvalidDeviceName)
+    ));
+
+    // A device cannot remove itself.
+    assert!(matches!(
+        vault_a.remove_device(&id_a).await,
+        Err(Error::CannotRemoveCurrentDevice)
+    ));
+
+    // Remove device B.
+    vault_a.remove_device(&id_b).await.unwrap();
+
+    let devices = vault_a.list_devices().await.unwrap();
+
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].client_id, id_a);
+
+    // Renaming or removing a missing device must fail.
+    assert!(matches!(
+        vault_a.rename_device(&id_b, "Missing device").await,
+        Err(Error::DeviceNotFound)
+    ));
+
+    assert!(matches!(
+        vault_a.remove_device(&id_b).await,
+        Err(Error::DeviceNotFound)
+    ));
+
+    // Removing a device must not delete its local vault.
+    assert_eq!(vault_b.get(&original).await.unwrap().password, SECRET);
+
+    // Device A creates a new entry while B is removed.
+    let new_entry = vault_a
+        .add(&fields("Created while B was removed"))
+        .await
+        .unwrap();
+
+    // Device A also deletes the original entry.
+    vault_a.delete(&original).await.unwrap();
+
+    vault_a.sync().await.unwrap();
+
+    // Device B creates an offline entry.
+    let offline_entry = vault_b.add(&fields("Offline entry from B")).await.unwrap();
+
+    // Device B reconnects and receives the missing updates.
+    vault_b.sync().await.unwrap();
+
+    assert_eq!(
+        vault_b.get(&new_entry).await.unwrap().password,
+        "Created while B was removed"
+    );
+
+    // The deletion must also have been synchronized.
+    assert!(matches!(
+        vault_b.get(&original).await,
+        Err(Error::EntryMissing)
+    ));
+
+    // Device A receives B's offline entry.
+    vault_a.sync().await.unwrap();
+
+    assert_eq!(
+        vault_a.get(&offline_entry).await.unwrap().password,
+        "Offline entry from B"
+    );
+
+    // Both devices must be registered again.
+    let devices = vault_a.list_devices().await.unwrap();
+
+    assert_eq!(devices.len(), 2);
+
+    assert!(
+        devices
+            .iter()
+            .any(|d| { d.client_id == id_a && d.device_name == "MacBook" })
+    );
+
+    assert!(
+        devices
+            .iter()
+            .any(|d| { d.client_id == id_b && d.device_name == "Unknown device" })
+    );
+
+    // All pending server updates must be acknowledged.
+    let db = Database::connect(format!("sqlite://{}", path.display()))
+        .await
+        .unwrap();
+
+    let queued: i64 = db
+        .query_one(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT count(*) AS c FROM client_queue".to_string(),
+        ))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "c")
+        .unwrap();
+
+    assert_eq!(queued, 0);
+
+    db.close().await.unwrap();
+
+    server.stop().await;
+}
