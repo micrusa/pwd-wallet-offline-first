@@ -386,3 +386,219 @@ async fn device_management_requires_valid_authentication() {
 
     server.stop().await;
 }
+
+#[tokio::test]
+async fn removed_device_can_resynchronize_without_missing_updates() {
+    use vault_core::protocol::SyncReply;
+
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("server.sqlite");
+
+    let server = Server::start(pwdwallet_server::app(&path).await.unwrap(), None).await;
+
+    let client = reqwest::Client::new();
+    let signer = SigningKey::from_bytes(&[7; 32]);
+
+    const DELETED_ENTRY: &str = "44444444-4444-4444-8444-444444444444";
+
+    const OFFLINE_ENTRY: &str = "55555555-5555-4555-8555-555555555555";
+
+    // Register devices A and B.
+    register(&client, &server, &signer, CLIENT_A).await;
+    register(&client, &server, &signer, CLIENT_B).await;
+
+    // Create an initial entry.
+    let updates = vec![EntryUpdate {
+        id: DELETED_ENTRY.into(),
+        updated_at: 1,
+        updated_by: CLIENT_A.into(),
+        value: Some(Ciphertext {
+            format: 1,
+            envelope: vec![42; 32],
+        }),
+    }];
+
+    let nonce = challenge(&client, &server).await;
+
+    let request = SyncRequest {
+        vault_id: VAULT_ID.into(),
+        client_id: CLIENT_A.into(),
+        nonce,
+        signature: signer
+            .sign(&sync_message(VAULT_ID, CLIENT_A, &nonce, &updates).unwrap())
+            .to_vec(),
+        updates,
+    };
+
+    let response = client
+        .post(format!("{}/v1/sync", server.url()))
+        .json(&request)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Remove device B.
+    let nonce = challenge(&client, &server).await;
+
+    let remove = DeviceRemoveRequest {
+        vault_id: VAULT_ID.into(),
+        client_id: CLIENT_A.into(),
+        target_client_id: CLIENT_B.into(),
+        nonce,
+        signature: signer
+            .sign(&device_remove_message(VAULT_ID, CLIENT_A, CLIENT_B, &nonce).unwrap())
+            .to_vec(),
+    };
+
+    let response = client
+        .post(format!("{}/v1/devices/remove", server.url()))
+        .json(&remove)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    let reply = list_devices(&client, &server, &signer).await;
+    assert_eq!(reply.devices.len(), 1);
+
+    // Device A creates a new entry and deletes the old entry
+    // while device B is no longer registered.
+    let updates = vec![
+        EntryUpdate {
+            id: ENTRY_ID.into(),
+            updated_at: 2,
+            updated_by: CLIENT_A.into(),
+            value: Some(Ciphertext {
+                format: 1,
+                envelope: vec![43; 32],
+            }),
+        },
+        EntryUpdate {
+            id: DELETED_ENTRY.into(),
+            updated_at: 3,
+            updated_by: CLIENT_A.into(),
+            value: None,
+        },
+    ];
+
+    let nonce = challenge(&client, &server).await;
+
+    let request = SyncRequest {
+        vault_id: VAULT_ID.into(),
+        client_id: CLIENT_A.into(),
+        nonce,
+        signature: signer
+            .sign(&sync_message(VAULT_ID, CLIENT_A, &nonce, &updates).unwrap())
+            .to_vec(),
+        updates,
+    };
+
+    let response = client
+        .post(format!("{}/v1/sync", server.url()))
+        .json(&request)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Device B returns with its own offline update.
+    let updates = vec![EntryUpdate {
+        id: OFFLINE_ENTRY.into(),
+        updated_at: 4,
+        updated_by: CLIENT_B.into(),
+        value: Some(Ciphertext {
+            format: 1,
+            envelope: vec![44; 32],
+        }),
+    }];
+
+    let nonce = challenge(&client, &server).await;
+
+    let request = SyncRequest {
+        vault_id: VAULT_ID.into(),
+        client_id: CLIENT_B.into(),
+        nonce,
+        signature: signer
+            .sign(&sync_message(VAULT_ID, CLIENT_B, &nonce, &updates).unwrap())
+            .to_vec(),
+        updates,
+    };
+
+    let reply: SyncReply = client
+        .post(format!("{}/v1/sync", server.url()))
+        .json(&request)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // B must receive the entry created during its absence.
+    assert!(
+        reply
+            .updates
+            .iter()
+            .any(|update| { update.id == ENTRY_ID && update.value.is_some() })
+    );
+
+    // B must also receive the deletion tombstone.
+    assert!(
+        reply
+            .updates
+            .iter()
+            .any(|update| { update.id == DELETED_ENTRY && update.value.is_none() })
+    );
+
+    // Device B must be registered again.
+    let devices = list_devices(&client, &server, &signer).await;
+
+    assert_eq!(devices.devices.len(), 2);
+
+    assert!(
+        devices
+            .devices
+            .iter()
+            .any(|device| { device.client_id == CLIENT_B })
+    );
+
+    // Device A must receive B's offline update.
+    let nonce = challenge(&client, &server).await;
+
+    let request = SyncRequest {
+        vault_id: VAULT_ID.into(),
+        client_id: CLIENT_A.into(),
+        nonce,
+        signature: signer
+            .sign(&sync_message(VAULT_ID, CLIENT_A, &nonce, &[]).unwrap())
+            .to_vec(),
+        updates: vec![],
+    };
+
+    let reply: SyncReply = client
+        .post(format!("{}/v1/sync", server.url()))
+        .json(&request)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    assert!(
+        reply
+            .updates
+            .iter()
+            .any(|update| { update.id == OFFLINE_ENTRY && update.value.is_some() })
+    );
+
+    server.stop().await;
+}
