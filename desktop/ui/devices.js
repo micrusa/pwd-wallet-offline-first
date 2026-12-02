@@ -59,6 +59,61 @@ function createButton(label, className, action) {
     return button;
 }
 
+
+function confirmDeviceRemoval(deviceName) {
+    return new Promise((resolve) => {
+        const dialog = document.createElement("dialog");
+
+        const title = document.createElement("h3");
+        title.textContent = `Remove "${deviceName}"?`;
+
+        const message = document.createElement("p");
+        message.textContent =
+            "Pending server updates will be cleared. " +
+            "Local vault data will not be deleted. " +
+            "The device can reconnect if it still has " +
+            "the vault secret.";
+
+        const actions = document.createElement("div");
+        actions.style.display = "flex";
+        actions.style.justifyContent = "flex-end";
+        actions.style.gap = "10px";
+
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "btn";
+        cancel.textContent = "Cancel";
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "btn danger";
+        remove.textContent = "Remove";
+
+        cancel.addEventListener("click", () => {
+            dialog.close("cancel");
+        });
+
+        remove.addEventListener("click", () => {
+            dialog.close("remove");
+        });
+
+        dialog.addEventListener("close", () => {
+            const confirmed = dialog.returnValue === "remove";
+            dialog.remove();
+            resolve(confirmed);
+        }, { once: true });
+
+        actions.append(cancel, remove);
+        dialog.append(title, message, actions);
+        dialog.style.maxWidth = "420px";
+        dialog.style.padding = "24px";
+        dialog.style.borderRadius = "12px";
+
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+}
+
 function createDeviceRow(device, currentId) {
     const isCurrent = device.client_id === currentId;
 
@@ -163,13 +218,7 @@ function createDeviceRow(device, currentId) {
             "Remove",
             "btn danger sm",
             async () => {
-                const confirmed = window.confirm(
-                    `Remove "${device.device_name}"?\n\n` +
-                    "Its pending server updates will be cleared. " +
-                    "Local vault data will not be deleted. " +
-                    "The device can reconnect if it still has " +
-                    "the vault secret."
-                );
+                const confirmed = await confirmDeviceRemoval(device.device_name);
 
                 if (!confirmed) return;
 
