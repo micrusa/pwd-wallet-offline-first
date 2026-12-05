@@ -74,3 +74,87 @@ pub(crate) async fn remove_device(
         ) => result.map_err(message),
     }
 }
+
+#[tauri::command]
+pub(crate) async fn approve_device(
+    wallet: State<'_, Wallet>,
+    target_client_id: String,
+) -> CommandResult<()> {
+    let (vault, mut closed) = {
+        let session = wallet.vault.lock().await;
+        let session = active(&session)?;
+
+        (Arc::clone(&session.vault), session.closed.subscribe())
+    };
+
+    tokio::select! {
+        biased;
+        _ = closed.changed() => Err("Vault locked".into()),
+        result = vault.approve_device(
+            &target_client_id,
+        ) => result.map_err(message),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn revoke_device(
+    wallet: State<'_, Wallet>,
+    target_client_id: String,
+) -> CommandResult<()> {
+    let (vault, mut closed) = {
+        let session = wallet.vault.lock().await;
+        let session = active(&session)?;
+
+        (Arc::clone(&session.vault), session.closed.subscribe())
+    };
+
+    tokio::select! {
+        biased;
+        _ = closed.changed() => Err("Vault locked".into()),
+        result = vault.revoke_device(
+            &target_client_id,
+        ) => result.map_err(message),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn promote_device(
+    wallet: State<'_, Wallet>,
+    target_client_id: String,
+) -> CommandResult<()> {
+    let (vault, mut closed) = {
+        let session = wallet.vault.lock().await;
+        let session = active(&session)?;
+
+        (Arc::clone(&session.vault), session.closed.subscribe())
+    };
+
+    tokio::select! {
+        biased;
+        _ = closed.changed() => Err("Vault locked".into()),
+        result = vault.promote_device(
+            &target_client_id,
+        ) => result.map_err(message),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn demote_device(
+    wallet: State<'_, Wallet>,
+    target_client_id: String,
+) -> CommandResult<()> {
+    let (vault, mut closed) = {
+        let session = wallet.vault.lock().await;
+        let session = active(&session)?;
+
+        (Arc::clone(&session.vault), session.closed.subscribe())
+    };
+
+    tokio::select! {
+        biased;
+        _ = closed.changed() => Err("Vault locked".into()),
+        result = vault.demote_device(
+            &target_client_id,
+        ) => result.map_err(message),
+    }
+}

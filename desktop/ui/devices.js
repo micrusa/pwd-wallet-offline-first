@@ -60,19 +60,17 @@ function createButton(label, className, action) {
 }
 
 
-function confirmDeviceRemoval(deviceName) {
+function confirmDeviceAction(action, deviceName, description) {
     return new Promise((resolve) => {
         const dialog = document.createElement("dialog");
 
         const title = document.createElement("h3");
-        title.textContent = `Remove "${deviceName}"?`;
+        title.textContent = `${action} "${deviceName}"?`;
 
         const message = document.createElement("p");
-        message.textContent =
-            "Pending server updates will be cleared. " +
-            "Local vault data will not be deleted. " +
-            "The device can reconnect if it still has " +
-            "the vault secret.";
+        message.textContent = description;
+        message.style.whiteSpace = "pre-line";
+        message.style.overflowWrap = "anywhere";
 
         const actions = document.createElement("div");
         actions.style.display = "flex";
@@ -87,7 +85,7 @@ function confirmDeviceRemoval(deviceName) {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "btn danger";
-        remove.textContent = "Remove";
+        remove.textContent = action;
 
         cancel.addEventListener("click", () => {
             dialog.close("cancel");
@@ -114,7 +112,7 @@ function confirmDeviceRemoval(deviceName) {
     });
 }
 
-function createDeviceRow(device, currentId) {
+function createDeviceRow(device, currentId, currentIsOwner) {
     const isCurrent = device.client_id === currentId;
 
     const item = document.createElement("li");
@@ -150,6 +148,30 @@ function createDeviceRow(device, currentId) {
         `Last seen: ${formatLastSeen(device.last_seen)}`;
 
     meta.append(lastSeen);
+
+    const security = document.createElement("span");
+    security.className = "muted small";
+
+    const statuses = {
+        approved: "Approved",
+        pending: "Pending approval",
+        removed: "Removed",
+        revoked: "Permanently revoked",
+        legacy: "Legacy device",
+    };
+
+    const role = device.role === "owner" ? "Owner" : "Member";
+
+    security.textContent =
+        `${role} · ${statuses[device.status] ?? device.status}`;
+
+    const identity = document.createElement("span");
+    identity.className = "muted small";
+    identity.textContent = `ID: ${device.client_id}`;
+    identity.style.overflowWrap = "anywhere";
+
+    meta.append(security, identity);
+
 
     const actions = document.createElement("div");
     actions.className = "device-actions";
@@ -211,27 +233,77 @@ function createDeviceRow(device, currentId) {
         }
     );
 
-    actions.append(rename);
+    if (device.status === "approved" && (isCurrent || currentIsOwner)) {
+        actions.append(rename);
+    }
 
-    if (!isCurrent) {
-        const remove = createButton(
-            "Remove",
-            "btn danger sm",
+    function securityAction(label, command, description, danger = false) {
+        return createButton(
+            label,
+            danger ? "btn danger sm" : "btn sm",
             async () => {
-                const confirmed = await confirmDeviceRemoval(device.device_name);
+                const confirmed = await confirmDeviceAction(
+                    label,
+                    device.device_name,
+                    description + "\\nDevice ID: " + device.client_id
+                );
 
                 if (!confirmed) return;
 
-                await invoke("remove_device", {
+                await invoke(command, {
                     targetClientId: device.client_id,
                 });
 
-                showToast("Device removed.");
+                showToast(`${label}: successful.`);
                 await refreshDevices();
             }
         );
+    }
 
-        actions.append(remove);
+    if (currentIsOwner && !isCurrent) {
+        if (device.status === "pending") {
+            actions.append(securityAction(
+                "Approve",
+                "approve_device",
+                "Only approve a device whose identity you have verified."
+            ));
+        }
+
+        if (device.status === "approved") {
+            if (device.role === "member") {
+                actions.append(securityAction(
+                    "Promote",
+                    "promote_device",
+                    "This device will gain owner permissions."
+                ));
+            } else {
+                actions.append(securityAction(
+                    "Demote",
+                    "demote_device",
+                    "This device will lose owner permissions."
+                ));
+            }
+        }
+
+        if (["approved", "pending"].includes(device.status)) {
+            actions.append(securityAction(
+                "Remove",
+                "remove_device",
+                "Synchronization stops. Local data remains. " +
+                "The device can request approval again.",
+                true
+            ));
+        }
+
+        if (["approved", "pending", "removed"].includes(device.status)) {
+            actions.append(securityAction(
+                "Revoke",
+                "revoke_device",
+                "This device identity will be permanently blocked. " +
+                "Existing local data will not be deleted.",
+                true
+            ));
+        }
     }
 
     const row = document.createElement("div");
@@ -278,9 +350,17 @@ export async function refreshDevices() {
                 (b.last_seen ?? 0) - (a.last_seen ?? 0);
         });
 
+        const current = devices.find(
+            device => device.client_id === currentId
+        );
+
+        const currentIsOwner =
+            current?.status === "approved" &&
+            current?.role === "owner";
+
         for (const device of devices) {
             deviceList.append(
-                createDeviceRow(device, currentId)
+                createDeviceRow(device, currentId, currentIsOwner)
             );
         }
 

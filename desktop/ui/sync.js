@@ -88,6 +88,23 @@ async function runSync() {
   } catch (failure) {
     if (session !== generation) return;
     const message = failureMessage(failure);
+
+    if (message.includes("waiting for owner approval")) {
+      clearError();
+      setPill("Awaiting approval", "warn", message);
+
+      const deviceId = await invoke("current_device_id");
+
+      if (session !== generation) return;
+
+      syncDetail.textContent =
+        "Ask an owner to approve this device. Device ID: " +
+        deviceId;
+
+      delay = 5000;
+      return;
+    }
+
     const offline = message.toLowerCase().includes("unable to reach");
     setPill(offline ? "Offline" : "Sync error", "warn", message);
     syncDetail.textContent = `${message} Retrying…`;
