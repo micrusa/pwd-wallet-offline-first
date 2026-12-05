@@ -474,3 +474,50 @@ pub fn device_access_message(
         nonce,
     ))
 }
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceRoleAction {
+    Promote,
+    Demote,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DeviceRoleRequest {
+    pub vault_id: String,
+    pub client_id: String,
+    pub target_client_id: String,
+    pub target_public_key: [u8; 32],
+    pub action: DeviceRoleAction,
+    pub nonce: [u8; 32],
+    pub signature: Vec<u8>,
+}
+
+impl DeviceRoleRequest {
+    pub fn valid(&self) -> bool {
+        Uuid::parse_str(&self.vault_id).is_ok()
+            && Uuid::parse_str(&self.client_id).is_ok()
+            && Uuid::parse_str(&self.target_client_id).is_ok()
+            && self.signature.len() == 64
+            && (self.client_id != self.target_client_id || self.action == DeviceRoleAction::Demote)
+    }
+}
+
+pub fn device_role_message(
+    vault_id: &str,
+    client_id: &str,
+    target_client_id: &str,
+    target_public_key: &[u8; 32],
+    action: DeviceRoleAction,
+    nonce: &[u8; 32],
+) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&(
+        "pwdwallet/v2/device/role",
+        vault_id,
+        client_id,
+        target_client_id,
+        target_public_key,
+        action,
+        nonce,
+    ))
+}

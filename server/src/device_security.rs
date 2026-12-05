@@ -1180,6 +1180,193 @@ mod approval_tests {
             assert_eq!(status(&db, MEMBER).await, expected);
         }
     }
+
+    use vault_core::protocol::{DeviceRoleAction, DeviceRoleRequest, device_role_message};
+
+    async fn role_request(
+        db: &DatabaseConnection,
+        requester: &str,
+        requester_seed: u8,
+        target: &str,
+        target_seed: u8,
+        action: DeviceRoleAction,
+    ) -> DeviceRoleRequest {
+        let nonce = crate::auth::challenge(State(db.clone()))
+            .await
+            .ok()
+            .unwrap()
+            .0
+            .nonce;
+
+        let target_public_key = SigningKey::from_bytes(&[target_seed; 32])
+            .verifying_key()
+            .to_bytes();
+
+        let message =
+            device_role_message(VAULT, requester, target, &target_public_key, action, &nonce)
+                .unwrap();
+
+        DeviceRoleRequest {
+            vault_id: VAULT.into(),
+            client_id: requester.into(),
+            target_client_id: target.into(),
+            target_public_key,
+            action,
+            nonce,
+            signature: SigningKey::from_bytes(&[requester_seed; 32])
+                .sign(&message)
+                .to_vec(),
+        }
+    }
+
+    async fn role(db: &DatabaseConnection, client: &str) -> String {
+        db.query_one(sql(
+            "SELECT role FROM clients WHERE client_id = ?",
+            [client.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "role")
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn multiple_owner_lifecycle() {
+        let (_dir, db) = setup().await;
+        approve_member(&db).await;
+
+        let promote = role_request(&db, OWNER, 10, MEMBER, 11, DeviceRoleAction::Promote).await;
+
+        assert!(
+            change_device_role(State(db.clone()), Json(promote),)
+                .await
+                .is_ok()
+        );
+
+        assert_eq!(role(&db, MEMBER).await, "owner");
+
+        assert!(
+            register(State(db.clone()), Json(registration(OTHER, 12)),)
+                .await
+                .is_ok()
+        );
+
+        let request = approval(&db, MEMBER, 11, OTHER, 12).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_ok());
+
+        let demote = role_request(&db, OWNER, 10, MEMBER, 11, DeviceRoleAction::Demote).await;
+
+        assert!(
+            change_device_role(State(db.clone()), Json(demote),)
+                .await
+                .is_ok()
+        );
+
+        assert_eq!(role(&db, MEMBER).await, "member");
+        assert_eq!(status(&db, MEMBER).await, "approved");
+
+        let forbidden = role_request(&db, MEMBER, 11, OTHER, 12, DeviceRoleAction::Promote).await;
+
+        assert_eq!(
+            change_device_role(State(db.clone()), Json(forbidden),)
+                .await
+                .err()
+                .unwrap()
+                .0,
+            axum::http::StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn last_owner_cannot_be_demoted() {
+        let (_dir, db) = setup().await;
+
+        let request = role_request(&db, OWNER, 10, OWNER, 10, DeviceRoleAction::Demote).await;
+
+        assert!(
+            change_device_role(State(db.clone()), Json(request),)
+                .await
+                .is_err()
+        );
+
+        assert_eq!(role(&db, OWNER).await, "owner");
+    }
+
+    #[tokio::test]
+    async fn inactive_devices_cannot_be_promoted() {
+        let (_dir, db) = setup().await;
+
+        for state in ["pending", "removed", "revoked"] {
+            db.execute(sql(
+                "UPDATE clients SET status = ?
+                 WHERE client_id = ?",
+                [state.into(), MEMBER.into()],
+            ))
+            .await
+            .unwrap();
+
+            let request = role_request(&db, OWNER, 10, MEMBER, 11, DeviceRoleAction::Promote).await;
+
+            assert!(
+                change_device_role(State(db.clone()), Json(request),)
+                    .await
+                    .is_err()
+            );
+
+            assert_eq!(role(&db, MEMBER).await, "member");
+        }
+    }
+
+    #[tokio::test]
+    async fn role_change_rejects_tampering_and_replay() {
+        let (_dir, db) = setup().await;
+        approve_member(&db).await;
+
+        let mut request = role_request(&db, OWNER, 10, MEMBER, 11, DeviceRoleAction::Promote).await;
+
+        request.action = DeviceRoleAction::Demote;
+
+        assert_eq!(
+            change_device_role(State(db.clone()), Json(request),)
+                .await
+                .err()
+                .unwrap()
+                .0,
+            axum::http::StatusCode::UNAUTHORIZED
+        );
+
+        let request = role_request(&db, OWNER, 10, MEMBER, 11, DeviceRoleAction::Promote).await;
+
+        let replay: DeviceRoleRequest =
+            serde_json::from_slice(&serde_json::to_vec(&request).unwrap()).unwrap();
+
+        assert!(
+            change_device_role(State(db.clone()), Json(request),)
+                .await
+                .is_ok()
+        );
+
+        let demote = role_request(&db, OWNER, 10, MEMBER, 11, DeviceRoleAction::Demote).await;
+
+        assert!(
+            change_device_role(State(db.clone()), Json(demote),)
+                .await
+                .is_ok()
+        );
+
+        assert_eq!(
+            change_device_role(State(db.clone()), Json(replay),)
+                .await
+                .err()
+                .unwrap()
+                .0,
+            axum::http::StatusCode::UNAUTHORIZED
+        );
+
+        assert_eq!(role(&db, MEMBER).await, "member");
+    }
 }
 
 pub(crate) async fn change_device_access(
@@ -1313,6 +1500,127 @@ pub(crate) async fn change_device_access(
         [request.target_client_id.as_str().into()],
     ))
     .await?;
+
+    tx.commit().await?;
+
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn change_device_role(
+    State(db): State<DatabaseConnection>,
+    Json(request): Json<vault_core::protocol::DeviceRoleRequest>,
+) -> ResultApi<axum::http::StatusCode> {
+    use crate::auth::authenticate_device;
+    use vault_core::protocol::{DeviceRoleAction, device_role_message};
+
+    if !request.valid() {
+        return Err(bad_request());
+    }
+
+    let tx = db.begin().await?;
+
+    let message = device_role_message(
+        &request.vault_id,
+        &request.client_id,
+        &request.target_client_id,
+        &request.target_public_key,
+        request.action,
+        &request.nonce,
+    )?;
+
+    // Only approved owners may change device roles.
+    authenticate_device(
+        &tx,
+        &request.vault_id,
+        &request.client_id,
+        &request.nonce,
+        &request.signature,
+        &message,
+        true,
+    )
+    .await?;
+
+    // Verify the exact target device and public key.
+    let target = tx
+        .query_one(sql(
+            "SELECT status, role
+             FROM clients
+             WHERE client_id = ?
+             AND public_key = ?",
+            [
+                request.target_client_id.as_str().into(),
+                request.target_public_key.to_vec().into(),
+            ],
+        ))
+        .await?
+        .ok_or_else(|| conflict("Target device or key not found"))?;
+
+    let status: String = target.try_get("", "status")?;
+    let role: String = target.try_get("", "role")?;
+
+    // Only approved devices may change roles.
+    if status != "approved" {
+        return Err(conflict("Target device is not approved"));
+    }
+
+    let new_role = match request.action {
+        DeviceRoleAction::Promote => {
+            if role != "member" {
+                return Err(conflict("Target device is not a member"));
+            }
+
+            "owner"
+        }
+
+        DeviceRoleAction::Demote => {
+            if role != "owner" {
+                return Err(conflict("Target device is not an owner"));
+            }
+
+            // Never demote the last approved owner.
+            let owners = tx
+                .query_one(sql(
+                    "SELECT count(*) AS count
+                     FROM clients
+                     WHERE status = 'approved'
+                     AND role = 'owner'
+                     AND public_key IS NOT NULL",
+                    [],
+                ))
+                .await?
+                .ok_or_else(|| conflict("Owner count unavailable"))?;
+
+            let count: i64 = owners.try_get("", "count")?;
+
+            if count <= 1 {
+                return Err(conflict("Cannot demote the last owner"));
+            }
+
+            "member"
+        }
+    };
+
+    // Change only the role, preserving all other device data.
+    let result = tx
+        .execute(sql(
+            "UPDATE clients
+             SET role = ?
+             WHERE client_id = ?
+             AND public_key = ?
+             AND status = 'approved'
+             AND role = ?",
+            [
+                new_role.into(),
+                request.target_client_id.as_str().into(),
+                request.target_public_key.to_vec().into(),
+                role.as_str().into(),
+            ],
+        ))
+        .await?;
+
+    if result.rows_affected() != 1 {
+        return Err(conflict("Device role changed"));
+    }
 
     tx.commit().await?;
 
