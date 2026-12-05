@@ -405,7 +405,7 @@ pub(crate) async fn approve(
     State(db): State<DatabaseConnection>,
     Json(request): Json<vault_core::protocol::DeviceApprovalRequest>,
 ) -> ResultApi<axum::http::StatusCode> {
-    use crate::auth::consume_challenge;
+    use crate::auth::authenticate_device;
     use vault_core::protocol::device_approval_message;
 
     if !request.valid() {
@@ -413,27 +413,6 @@ pub(crate) async fn approve(
     }
 
     let tx = db.begin().await?;
-
-    let (vault_id, _) = crate::database::load_vault(&tx).await?;
-
-    if vault_id != request.vault_id {
-        return Err(unauthorized());
-    }
-
-    // Only approved owners can authorize new devices.
-    let owner = tx
-        .query_one(sql(
-            "SELECT public_key FROM clients
-         WHERE client_id = ?
-         AND status = 'approved'
-         AND role = 'owner'
-         AND public_key IS NOT NULL",
-            [request.client_id.as_str().into()],
-        ))
-        .await?
-        .ok_or_else(unauthorized)?;
-
-    let owner_key: Vec<u8> = owner.try_get("", "public_key")?;
 
     let message = device_approval_message(
         &request.vault_id,
@@ -443,9 +422,16 @@ pub(crate) async fn approve(
         &request.nonce,
     )?;
 
-    verify(&owner_key, &message, &request.signature)?;
-
-    consume_challenge(&tx, &request.nonce).await?;
+    authenticate_device(
+        &tx,
+        &request.vault_id,
+        &request.client_id,
+        &request.nonce,
+        &request.signature,
+        &message,
+        true,
+    )
+    .await?;
 
     // Approve only the exact pending device and key.
     let result = tx
