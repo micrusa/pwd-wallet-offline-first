@@ -289,3 +289,348 @@ async fn legacy_database_is_migrated_without_data_loss() {
 
     db.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn device_security_migration_preserves_existing_data() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("device-security.sqlite");
+    let url = format!("sqlite://{}?mode=rwc", path.display());
+
+    let db = Database::connect(&url).await.unwrap();
+
+    // Reproduce the previous device security schema.
+    for ddl in [
+        "PRAGMA foreign_keys = ON",
+        "CREATE TABLE vault (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            vault_id TEXT NOT NULL,
+            public_key BLOB NOT NULL
+        )",
+        "CREATE TABLE clients (
+            client_id TEXT PRIMARY KEY NOT NULL,
+            device_name TEXT NOT NULL DEFAULT 'Unknown device',
+            last_seen INTEGER,
+            public_key BLOB
+                CHECK (public_key IS NULL OR length(public_key) = 32),
+            status TEXT NOT NULL DEFAULT 'legacy'
+                CHECK (status IN (
+                    'legacy', 'pending', 'approved', 'revoked'
+                )),
+            role TEXT NOT NULL DEFAULT 'member'
+                CHECK (role IN ('owner', 'member')),
+            approved_at INTEGER,
+            revoked_at INTEGER
+        )",
+        "CREATE UNIQUE INDEX clients_public_key_unique
+         ON clients(public_key)
+         WHERE public_key IS NOT NULL",
+        "CREATE TABLE entries (
+            id TEXT PRIMARY KEY NOT NULL,
+            updated_at INTEGER NOT NULL,
+            updated_by TEXT NOT NULL,
+            format INTEGER,
+            envelope BLOB
+        )",
+        "CREATE TABLE client_queue (
+            client_id TEXT NOT NULL
+                REFERENCES clients(client_id) ON DELETE CASCADE,
+            entry_id TEXT NOT NULL,
+            PRIMARY KEY (client_id, entry_id)
+        )",
+        "CREATE TABLE challenges (
+            nonce BLOB PRIMARY KEY NOT NULL,
+            expiry INTEGER NOT NULL
+        )",
+    ] {
+        db.execute_unprepared(ddl).await.unwrap();
+    }
+
+    let owner = "11111111-1111-4111-8111-111111111111";
+    let member = "22222222-2222-4222-8222-222222222222";
+    let pending = "44444444-4444-4444-8444-444444444444";
+    let revoked = "55555555-5555-4555-8555-555555555555";
+    let legacy = "66666666-6666-4666-8666-666666666666";
+
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "INSERT INTO vault (singleton, vault_id, public_key)
+         VALUES (1, ?, ?)",
+        [VAULT_ID.into(), vec![7u8; 32].into()],
+    ))
+    .await
+    .unwrap();
+
+    let devices = [
+        (
+            owner,
+            "Owner MacBook",
+            Some(vec![10u8; 32]),
+            "approved",
+            "owner",
+            Some(100i64),
+            None,
+        ),
+        (
+            member,
+            "Member Laptop",
+            Some(vec![11u8; 32]),
+            "approved",
+            "member",
+            Some(200i64),
+            None,
+        ),
+        (
+            pending,
+            "Pending Phone",
+            Some(vec![12u8; 32]),
+            "pending",
+            "member",
+            None,
+            None,
+        ),
+        (
+            revoked,
+            "Revoked Laptop",
+            Some(vec![13u8; 32]),
+            "revoked",
+            "member",
+            None,
+            Some(300i64),
+        ),
+        (
+            legacy,
+            "Legacy Device",
+            None,
+            "legacy",
+            "member",
+            None,
+            None,
+        ),
+    ];
+
+    for (id, name, key, status, role, approved_at, revoked_at) in &devices {
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO clients (
+                client_id, device_name, last_seen,
+                public_key, status, role,
+                approved_at, revoked_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (*id).into(),
+                (*name).into(),
+                999i64.into(),
+                key.clone().into(),
+                (*status).into(),
+                (*role).into(),
+                (*approved_at).into(),
+                (*revoked_at).into(),
+            ],
+        ))
+        .await
+        .unwrap();
+    }
+
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "INSERT INTO entries (
+            id, updated_at, updated_by, format, envelope
+        ) VALUES (?, ?, ?, ?, ?)",
+        [
+            ENTRY_ID.into(),
+            12345i64.into(),
+            owner.into(),
+            1i32.into(),
+            vec![42u8; 32].into(),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    for client in [owner, member, legacy] {
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO client_queue (client_id, entry_id)
+             VALUES (?, ?)",
+            [client.into(), ENTRY_ID.into()],
+        ))
+        .await
+        .unwrap();
+    }
+
+    db.close().await.unwrap();
+
+    // Migrate and restart twice.
+    for _ in 0..2 {
+        let app = pwdwallet_server::app(&path).await.unwrap();
+        drop(app);
+    }
+
+    let db = Database::connect(&url).await.unwrap();
+
+    // Verify all existing device metadata.
+    for (id, name, key, status, role, approved_at, revoked_at) in &devices {
+        let row = db
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT * FROM clients WHERE client_id = ?",
+                [(*id).into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(row.try_get::<String>("", "device_name").unwrap(), *name);
+
+        assert_eq!(
+            row.try_get::<Option<Vec<u8>>>("", "public_key").unwrap(),
+            key.clone()
+        );
+
+        assert_eq!(row.try_get::<String>("", "status").unwrap(), *status);
+
+        assert_eq!(row.try_get::<String>("", "role").unwrap(), *role);
+
+        assert_eq!(
+            row.try_get::<Option<i64>>("", "approved_at").unwrap(),
+            *approved_at
+        );
+
+        assert_eq!(
+            row.try_get::<Option<i64>>("", "revoked_at").unwrap(),
+            *revoked_at
+        );
+
+        assert_eq!(
+            row.try_get::<Option<i64>>("", "last_seen").unwrap(),
+            Some(999)
+        );
+    }
+
+    // Verify all synchronization queues.
+    let queues = db
+        .query_all(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT client_id, entry_id FROM client_queue".to_string(),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(queues.len(), 3);
+
+    for client in [owner, member, legacy] {
+        assert!(queues.iter().any(|row| {
+            row.try_get::<String>("", "client_id").unwrap() == client
+                && row.try_get::<String>("", "entry_id").unwrap() == ENTRY_ID
+        }));
+    }
+
+    // Verify encrypted entry data.
+    let entry = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT * FROM entries WHERE id = ?",
+            [ENTRY_ID.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        entry.try_get::<Vec<u8>>("", "envelope").unwrap(),
+        vec![42u8; 32]
+    );
+
+    assert_eq!(entry.try_get::<i64>("", "updated_at").unwrap(), 12345);
+
+    assert_eq!(entry.try_get::<String>("", "updated_by").unwrap(), owner);
+
+    assert_eq!(entry.try_get::<i32>("", "format").unwrap(), 1);
+
+    // Verify vault metadata.
+    let vault = db
+        .query_one(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT vault_id, public_key FROM vault".to_string(),
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(vault.try_get::<String>("", "vault_id").unwrap(), VAULT_ID);
+
+    assert_eq!(
+        vault.try_get::<Vec<u8>>("", "public_key").unwrap(),
+        vec![7u8; 32]
+    );
+
+    // Verify that the new removed status is accepted.
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        "UPDATE clients SET status = 'removed'
+         WHERE client_id = ?",
+        [member.into()],
+    ))
+    .await
+    .unwrap();
+
+    // Invalid statuses must still be rejected.
+    assert!(
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "UPDATE clients SET status = 'invalid'
+             WHERE client_id = ?",
+            [member.into()],
+        ))
+        .await
+        .is_err()
+    );
+
+    // Revoked public keys must remain unique.
+    assert!(
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO clients (client_id, public_key)
+             VALUES (?, ?)",
+            [
+                "77777777-7777-4777-8777-777777777777".into(),
+                vec![13u8; 32].into(),
+            ],
+        ))
+        .await
+        .is_err()
+    );
+
+    // Verify foreign key consistency.
+    let violations = db
+        .query_all(Statement::from_string(
+            DbBackend::Sqlite,
+            "PRAGMA foreign_key_check".to_string(),
+        ))
+        .await
+        .unwrap();
+
+    assert!(violations.is_empty());
+
+    db.close().await.unwrap();
+
+    // Verify that removed status survives another restart.
+    let app = pwdwallet_server::app(&path).await.unwrap();
+    drop(app);
+
+    let db = Database::connect(&url).await.unwrap();
+
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT status FROM clients WHERE client_id = ?",
+            [member.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(row.try_get::<String>("", "status").unwrap(), "removed");
+
+    db.close().await.unwrap();
+}

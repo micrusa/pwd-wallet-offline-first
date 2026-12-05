@@ -576,6 +576,11 @@ mod secure_replication_tests {
     }
 
     #[tokio::test]
+    async fn removed_device_cannot_synchronize() {
+        check_access("removed", "member", 10, false).await;
+    }
+
+    #[tokio::test]
     async fn revoked_device_cannot_synchronize() {
         check_access("revoked", "member", 10, false).await;
     }
@@ -799,6 +804,23 @@ mod secure_queue_tests {
         assert!(push(&db, OWNER, 10, vec![update(OWNER, 100)]).await.is_ok());
 
         assert_eq!(queued(&db, PENDING).await, 0);
+    }
+
+    #[tokio::test]
+    async fn removed_device_receives_no_queue_entries() {
+        let (_dir, db) = setup().await;
+
+        db.execute(sql(
+            "UPDATE clients SET status = 'removed'
+             WHERE client_id = ?",
+            [MEMBER.into()],
+        ))
+        .await
+        .unwrap();
+
+        assert!(push(&db, OWNER, 10, vec![update(OWNER, 100)]).await.is_ok());
+
+        assert_eq!(queued(&db, MEMBER).await, 0);
     }
 
     #[tokio::test]

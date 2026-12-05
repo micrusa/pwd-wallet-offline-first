@@ -255,6 +255,11 @@ mod device_authentication_tests {
     }
 
     #[tokio::test]
+    async fn removed_device_is_rejected() {
+        check_authentication("removed", "member", false, 10, VAULT, false, false, false).await;
+    }
+
+    #[tokio::test]
     async fn revoked_device_is_rejected() {
         check_authentication("revoked", "member", false, 10, VAULT, false, false, false).await;
     }

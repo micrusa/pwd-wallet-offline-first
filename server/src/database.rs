@@ -1,7 +1,8 @@
 use std::{path::Path, time::Duration};
 
 use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DbBackend, DbErr, SqlxSqliteConnector, Statement, Value,
+    ConnectionTrait, DatabaseConnection, DbBackend, DbErr, SqlxSqliteConnector, Statement,
+    TransactionTrait, Value,
     sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions},
 };
 
@@ -128,7 +129,90 @@ pub(crate) async fn open(path: &Path) -> Result<DatabaseConnection, DbErr> {
     )
     .await?;
 
+    migrate_removed_status(&db).await?;
+
     Ok(db)
+}
+
+async fn migrate_removed_status(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let tx = db.begin().await?;
+
+    let row = tx
+        .query_one(sql(
+            "SELECT sql FROM sqlite_master
+             WHERE type = 'table' AND name = 'clients'",
+            [],
+        ))
+        .await?
+        .ok_or_else(|| DbErr::Custom("Missing clients table".into()))?;
+
+    let schema: String = row.try_get("", "sql")?;
+
+    // Already migrated.
+    if schema.contains("'removed'") {
+        tx.commit().await?;
+        return Ok(());
+    }
+
+    for ddl in [
+        "CREATE TABLE clients_new (
+            client_id TEXT PRIMARY KEY NOT NULL,
+            device_name TEXT NOT NULL DEFAULT 'Unknown device',
+            last_seen INTEGER,
+            public_key BLOB
+                CHECK (public_key IS NULL OR length(public_key) = 32),
+            status TEXT NOT NULL DEFAULT 'legacy'
+                CHECK (status IN (
+                    'legacy', 'pending', 'approved',
+                    'removed', 'revoked'
+                )),
+            role TEXT NOT NULL DEFAULT 'member'
+                CHECK (role IN ('owner', 'member')),
+            approved_at INTEGER,
+            revoked_at INTEGER
+        )",
+        "INSERT INTO clients_new (
+            client_id, device_name, last_seen,
+            public_key, status, role,
+            approved_at, revoked_at
+        )
+        SELECT
+            client_id, device_name, last_seen,
+            public_key, status, role,
+            approved_at, revoked_at
+        FROM clients",
+        "CREATE TABLE client_queue_new (
+            client_id TEXT NOT NULL
+                REFERENCES clients_new(client_id)
+                ON DELETE CASCADE,
+            entry_id TEXT NOT NULL,
+            PRIMARY KEY (client_id, entry_id)
+        )",
+        "INSERT INTO client_queue_new (client_id, entry_id)
+         SELECT client_id, entry_id FROM client_queue",
+        "DROP TABLE client_queue",
+        "DROP TABLE clients",
+        "ALTER TABLE clients_new RENAME TO clients",
+        "ALTER TABLE client_queue_new RENAME TO client_queue",
+        "CREATE UNIQUE INDEX clients_public_key_unique
+         ON clients(public_key)
+         WHERE public_key IS NOT NULL",
+    ] {
+        tx.execute_unprepared(ddl).await?;
+    }
+
+    let violations = tx.query_all(sql("PRAGMA foreign_key_check", [])).await?;
+
+    if !violations.is_empty() {
+        tx.rollback().await?;
+        return Err(DbErr::Custom(
+            "Device migration violates foreign keys".into(),
+        ));
+    }
+
+    tx.commit().await?;
+
+    Ok(())
 }
 
 pub(crate) async fn load_vault(db: &impl ConnectionTrait) -> ResultApi<(String, Vec<u8>)> {

@@ -98,6 +98,39 @@ pub(crate) async fn register(
             return Err(conflict("Device public key mismatch"));
         }
 
+        // Removed devices may request access again,
+        // but must never regain approval automatically.
+        if status == "removed" {
+            let result = tx
+                .execute(sql(
+                    "UPDATE clients
+                     SET status = 'pending',
+                         role = 'member',
+                         approved_at = NULL,
+                         revoked_at = NULL,
+                         last_seen = unixepoch()
+                     WHERE client_id = ?
+                     AND public_key = ?
+                     AND status = 'removed'",
+                    [
+                        request.client_id.as_str().into(),
+                        request.device_public_key.to_vec().into(),
+                    ],
+                ))
+                .await?;
+
+            if result.rows_affected() != 1 {
+                return Err(conflict("Device status changed"));
+            }
+
+            tx.commit().await?;
+
+            return Ok(Json(DeviceRegistrationReply {
+                status: DeviceStatus::Pending,
+                role: DeviceRole::Member,
+            }));
+        }
+
         let status = match status.as_str() {
             "pending" => DeviceStatus::Pending,
             "approved" => DeviceStatus::Approved,
@@ -768,4 +801,520 @@ mod approval_tests {
 
         assert_eq!(after, 1);
     }
+
+    use vault_core::protocol::{DeviceAccessAction, DeviceAccessRequest, device_access_message};
+
+    async fn access_request(
+        db: &DatabaseConnection,
+        requester: &str,
+        requester_seed: u8,
+        target: &str,
+        target_seed: u8,
+        action: DeviceAccessAction,
+    ) -> DeviceAccessRequest {
+        let nonce = crate::auth::challenge(State(db.clone()))
+            .await
+            .ok()
+            .unwrap()
+            .0
+            .nonce;
+
+        let target_public_key = SigningKey::from_bytes(&[target_seed; 32])
+            .verifying_key()
+            .to_bytes();
+
+        let message =
+            device_access_message(VAULT, requester, target, &target_public_key, action, &nonce)
+                .unwrap();
+
+        DeviceAccessRequest {
+            vault_id: VAULT.into(),
+            client_id: requester.into(),
+            target_client_id: target.into(),
+            target_public_key,
+            action,
+            nonce,
+            signature: SigningKey::from_bytes(&[requester_seed; 32])
+                .sign(&message)
+                .to_vec(),
+        }
+    }
+
+    async fn change(
+        db: &DatabaseConnection,
+        action: DeviceAccessAction,
+    ) -> ResultApi<axum::http::StatusCode> {
+        let request = access_request(db, OWNER, 10, MEMBER, 11, action).await;
+
+        change_device_access(State(db.clone()), Json(request)).await
+    }
+
+    async fn approve_member(db: &DatabaseConnection) {
+        let request = approval(db, OWNER, 10, MEMBER, 11).await;
+
+        assert!(approve(State(db.clone()), Json(request)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn owner_can_remove_device() {
+        let (_dir, db) = setup().await;
+        approve_member(&db).await;
+
+        assert!(change(&db, DeviceAccessAction::Remove).await.is_ok());
+
+        assert_eq!(status(&db, MEMBER).await, "removed");
+
+        let row = db
+            .query_one(sql(
+                "SELECT public_key, role, approved_at, revoked_at
+             FROM clients WHERE client_id = ?",
+                [MEMBER.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+
+        let key: Vec<u8> = row.try_get("", "public_key").unwrap();
+
+        let role: String = row.try_get("", "role").unwrap();
+
+        let approved_at: Option<i64> = row.try_get("", "approved_at").unwrap();
+
+        let revoked_at: Option<i64> = row.try_get("", "revoked_at").unwrap();
+
+        assert_eq!(
+            key,
+            SigningKey::from_bytes(&[11; 32])
+                .verifying_key()
+                .to_bytes()
+                .to_vec()
+        );
+
+        assert_eq!(role, "member");
+        assert!(approved_at.is_none());
+        assert!(revoked_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn owner_can_revoke_device() {
+        let (_dir, db) = setup().await;
+        approve_member(&db).await;
+
+        assert!(change(&db, DeviceAccessAction::Revoke).await.is_ok());
+
+        assert_eq!(status(&db, MEMBER).await, "revoked");
+
+        let revoked_at: Option<i64> = db
+            .query_one(sql(
+                "SELECT revoked_at FROM clients
+             WHERE client_id = ?",
+                [MEMBER.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get("", "revoked_at")
+            .unwrap();
+
+        assert!(revoked_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn removed_device_requires_new_approval() {
+        let (_dir, db) = setup().await;
+        approve_member(&db).await;
+
+        assert!(change(&db, DeviceAccessAction::Remove).await.is_ok());
+
+        let reply = register(State(db.clone()), Json(registration(MEMBER, 11)))
+            .await
+            .ok()
+            .unwrap()
+            .0;
+
+        assert_eq!(reply.status, DeviceStatus::Pending);
+        assert_eq!(reply.role, DeviceRole::Member);
+
+        assert_eq!(status(&db, MEMBER).await, "pending");
+
+        approve_member(&db).await;
+
+        assert_eq!(status(&db, MEMBER).await, "approved");
+    }
+
+    #[tokio::test]
+    async fn removed_device_cannot_replace_public_key() {
+        let (_dir, db) = setup().await;
+
+        assert!(change(&db, DeviceAccessAction::Remove).await.is_ok());
+
+        assert!(
+            register(State(db.clone()), Json(registration(MEMBER, 99)),)
+                .await
+                .is_err()
+        );
+
+        assert_eq!(status(&db, MEMBER).await, "removed");
+    }
+
+    #[tokio::test]
+    async fn permanently_revoked_device_cannot_return() {
+        let (_dir, db) = setup().await;
+
+        assert!(change(&db, DeviceAccessAction::Revoke).await.is_ok());
+
+        assert!(
+            register(State(db.clone()), Json(registration(MEMBER, 11)),)
+                .await
+                .is_err()
+        );
+
+        assert!(
+            register(State(db.clone()), Json(registration(MEMBER, 99)),)
+                .await
+                .is_err()
+        );
+
+        assert!(
+            register(State(db.clone()), Json(registration(OTHER, 11)),)
+                .await
+                .is_err()
+        );
+
+        assert_eq!(status(&db, MEMBER).await, "revoked");
+    }
+
+    #[tokio::test]
+    async fn revoked_device_cannot_become_removed() {
+        let (_dir, db) = setup().await;
+
+        assert!(change(&db, DeviceAccessAction::Revoke).await.is_ok());
+
+        assert!(change(&db, DeviceAccessAction::Remove).await.is_err());
+
+        assert_eq!(status(&db, MEMBER).await, "revoked");
+    }
+
+    #[tokio::test]
+    async fn removed_device_can_be_revoked() {
+        let (_dir, db) = setup().await;
+
+        assert!(change(&db, DeviceAccessAction::Remove).await.is_ok());
+
+        assert!(change(&db, DeviceAccessAction::Revoke).await.is_ok());
+
+        assert_eq!(status(&db, MEMBER).await, "revoked");
+    }
+
+    #[tokio::test]
+    async fn member_cannot_change_device_access() {
+        let (_dir, db) = setup().await;
+        approve_member(&db).await;
+
+        for action in [DeviceAccessAction::Remove, DeviceAccessAction::Revoke] {
+            let request = access_request(&db, MEMBER, 11, OWNER, 10, action).await;
+
+            let result = change_device_access(State(db.clone()), Json(request)).await;
+
+            assert_eq!(
+                result.err().unwrap().0,
+                axum::http::StatusCode::UNAUTHORIZED
+            );
+        }
+
+        assert_eq!(status(&db, OWNER).await, "approved");
+    }
+
+    #[tokio::test]
+    async fn tampered_access_action_is_rejected() {
+        let (_dir, db) = setup().await;
+        approve_member(&db).await;
+
+        let mut request =
+            access_request(&db, OWNER, 10, MEMBER, 11, DeviceAccessAction::Remove).await;
+
+        // Change the action after signing.
+        request.action = DeviceAccessAction::Revoke;
+
+        let result = change_device_access(State(db.clone()), Json(request)).await;
+
+        assert_eq!(
+            result.err().unwrap().0,
+            axum::http::StatusCode::UNAUTHORIZED
+        );
+
+        assert_eq!(status(&db, MEMBER).await, "approved");
+    }
+
+    #[tokio::test]
+    async fn owner_cannot_disable_itself() {
+        let (_dir, db) = setup().await;
+
+        for action in [DeviceAccessAction::Remove, DeviceAccessAction::Revoke] {
+            let request = access_request(&db, OWNER, 10, OWNER, 10, action).await;
+
+            assert!(
+                change_device_access(State(db.clone()), Json(request),)
+                    .await
+                    .is_err()
+            );
+        }
+
+        assert_eq!(status(&db, OWNER).await, "approved");
+    }
+
+    #[tokio::test]
+    async fn access_change_preserves_vault_and_other_queues() {
+        for action in [DeviceAccessAction::Remove, DeviceAccessAction::Revoke] {
+            let (_dir, db) = setup().await;
+            approve_member(&db).await;
+
+            db.execute(sql(
+                "INSERT INTO entries
+                 (id, updated_at, updated_by, format, envelope)
+                 VALUES (?, ?, ?, ?, ?)",
+                [
+                    OTHER.into(),
+                    100i64.into(),
+                    OWNER.into(),
+                    1i32.into(),
+                    vec![42u8; 32].into(),
+                ],
+            ))
+            .await
+            .unwrap();
+
+            for client in [OWNER, MEMBER] {
+                db.execute(sql(
+                    "INSERT INTO client_queue
+                     (client_id, entry_id)
+                     VALUES (?, ?)",
+                    [client.into(), OTHER.into()],
+                ))
+                .await
+                .unwrap();
+            }
+
+            assert!(change(&db, action).await.is_ok());
+
+            let rows = db
+                .query_all(sql(
+                    "SELECT client_id, entry_id
+                 FROM client_queue",
+                    [],
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(rows.len(), 1);
+
+            let client: String = rows[0].try_get("", "client_id").unwrap();
+
+            let entry: String = rows[0].try_get("", "entry_id").unwrap();
+
+            assert_eq!(client, OWNER);
+            assert_eq!(entry, OTHER);
+
+            let row = db
+                .query_one(sql(
+                    "SELECT envelope FROM entries WHERE id = ?",
+                    [OTHER.into()],
+                ))
+                .await
+                .unwrap()
+                .unwrap();
+
+            let envelope: Vec<u8> = row.try_get("", "envelope").unwrap();
+
+            assert_eq!(envelope, vec![42u8; 32]);
+            assert_eq!(status(&db, OWNER).await, "approved");
+        }
+    }
+
+    #[tokio::test]
+    async fn access_request_cannot_be_replayed() {
+        for action in [DeviceAccessAction::Remove, DeviceAccessAction::Revoke] {
+            let (_dir, db) = setup().await;
+            approve_member(&db).await;
+
+            let request = access_request(&db, OWNER, 10, MEMBER, 11, action).await;
+
+            let replay = DeviceAccessRequest {
+                vault_id: request.vault_id.clone(),
+                client_id: request.client_id.clone(),
+                target_client_id: request.target_client_id.clone(),
+                target_public_key: request.target_public_key,
+                action: request.action,
+                nonce: request.nonce,
+                signature: request.signature.clone(),
+            };
+
+            assert!(
+                change_device_access(State(db.clone()), Json(request),)
+                    .await
+                    .is_ok()
+            );
+
+            if action == DeviceAccessAction::Remove {
+                assert!(
+                    register(State(db.clone()), Json(registration(MEMBER, 11)),)
+                        .await
+                        .is_ok()
+                );
+
+                approve_member(&db).await;
+            }
+
+            let result = change_device_access(State(db.clone()), Json(replay)).await;
+
+            assert_eq!(
+                result.err().unwrap().0,
+                axum::http::StatusCode::UNAUTHORIZED
+            );
+
+            let expected = match action {
+                DeviceAccessAction::Remove => "approved",
+                DeviceAccessAction::Revoke => "revoked",
+            };
+
+            assert_eq!(status(&db, MEMBER).await, expected);
+        }
+    }
+}
+
+pub(crate) async fn change_device_access(
+    State(db): State<DatabaseConnection>,
+    Json(request): Json<vault_core::protocol::DeviceAccessRequest>,
+) -> ResultApi<axum::http::StatusCode> {
+    use crate::auth::authenticate_device;
+    use vault_core::protocol::{DeviceAccessAction, device_access_message};
+
+    if !request.valid() {
+        return Err(bad_request());
+    }
+
+    let tx = db.begin().await?;
+
+    let message = device_access_message(
+        &request.vault_id,
+        &request.client_id,
+        &request.target_client_id,
+        &request.target_public_key,
+        request.action,
+        &request.nonce,
+    )?;
+
+    // Only approved owners can change device access.
+    authenticate_device(
+        &tx,
+        &request.vault_id,
+        &request.client_id,
+        &request.nonce,
+        &request.signature,
+        &message,
+        true,
+    )
+    .await?;
+
+    // Locate the exact target device.
+    let target = tx
+        .query_one(sql(
+            "SELECT status, role
+             FROM clients
+             WHERE client_id = ?
+             AND public_key = ?",
+            [
+                request.target_client_id.as_str().into(),
+                request.target_public_key.to_vec().into(),
+            ],
+        ))
+        .await?
+        .ok_or_else(|| conflict("Target device or key not found"))?;
+
+    let status: String = target.try_get("", "status")?;
+    let role: String = target.try_get("", "role")?;
+
+    // Revocation is permanent.
+    if status == "revoked" {
+        return Err(conflict("Device is permanently revoked"));
+    }
+
+    let new_status = match request.action {
+        DeviceAccessAction::Remove => {
+            if status != "approved" && status != "pending" {
+                return Err(conflict("Device cannot be removed"));
+            }
+
+            "removed"
+        }
+
+        DeviceAccessAction::Revoke => {
+            if status != "approved" && status != "pending" && status != "removed" {
+                return Err(conflict("Device cannot be revoked"));
+            }
+
+            "revoked"
+        }
+    };
+
+    // Never remove or revoke the last approved owner.
+    if status == "approved" && role == "owner" {
+        let owners = tx
+            .query_one(sql(
+                "SELECT count(*) AS count
+                 FROM clients
+                 WHERE status = 'approved'
+                 AND role = 'owner'
+                 AND public_key IS NOT NULL",
+                [],
+            ))
+            .await?
+            .ok_or_else(|| conflict("Owner count unavailable"))?;
+
+        let count: i64 = owners.try_get("", "count")?;
+
+        if count <= 1 {
+            return Err(conflict("Cannot remove the last owner"));
+        }
+    }
+
+    // Preserve the device identity but disable access.
+    let result = tx
+        .execute(sql(
+            "UPDATE clients
+             SET status = ?,
+                 role = 'member',
+                 approved_at = NULL,
+                 revoked_at = CASE
+                     WHEN ? = 'revoked' THEN unixepoch()
+                     ELSE NULL
+                 END
+             WHERE client_id = ?
+             AND public_key = ?
+             AND status = ?",
+            [
+                new_status.into(),
+                new_status.into(),
+                request.target_client_id.as_str().into(),
+                request.target_public_key.to_vec().into(),
+                status.as_str().into(),
+            ],
+        ))
+        .await?;
+
+    if result.rows_affected() != 1 {
+        return Err(conflict("Device status changed"));
+    }
+
+    // Remove only the target device's synchronization queue.
+    tx.execute(sql(
+        "DELETE FROM client_queue
+         WHERE client_id = ?",
+        [request.target_client_id.as_str().into()],
+    ))
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }

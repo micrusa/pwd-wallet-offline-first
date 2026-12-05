@@ -278,6 +278,7 @@ pub enum DeviceStatus {
     Legacy,
     Pending,
     Approved,
+    Removed,
     Revoked,
 }
 
@@ -425,4 +426,51 @@ mod device_security_protocol_tests {
 
         assert!(!request.valid());
     }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceAccessAction {
+    Remove,
+    Revoke,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DeviceAccessRequest {
+    pub vault_id: String,
+    pub client_id: String,
+    pub target_client_id: String,
+    pub target_public_key: [u8; 32],
+    pub action: DeviceAccessAction,
+    pub nonce: [u8; 32],
+    pub signature: Vec<u8>,
+}
+
+impl DeviceAccessRequest {
+    pub fn valid(&self) -> bool {
+        Uuid::parse_str(&self.vault_id).is_ok()
+            && Uuid::parse_str(&self.client_id).is_ok()
+            && Uuid::parse_str(&self.target_client_id).is_ok()
+            && self.client_id != self.target_client_id
+            && self.signature.len() == 64
+    }
+}
+
+pub fn device_access_message(
+    vault_id: &str,
+    client_id: &str,
+    target_client_id: &str,
+    target_public_key: &[u8; 32],
+    action: DeviceAccessAction,
+    nonce: &[u8; 32],
+) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&(
+        "pwdwallet/v2/device/access",
+        vault_id,
+        client_id,
+        target_client_id,
+        target_public_key,
+        action,
+        nonce,
+    ))
 }
