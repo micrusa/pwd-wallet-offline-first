@@ -76,11 +76,16 @@ impl VaultStore {
                 return Err(Error::RecoveryMismatch);
             }
             let header = wrap_secret(vault_id, password, &secret)?;
-            let vault = Vault::from_secret(self.db.clone(), header, client_id, &secret)?;
+            let mut vault = Vault::from_secret(self.db.clone(), header, client_id, &secret)?;
             if !stored_key.is_empty() && stored_key != vault.public_key_bytes() {
                 return Err(Error::RecoveryMismatch);
             }
-            replace_header(&self.db, &vault.header).await?;
+            let tx = self.db.begin().await?;
+
+            vault.initialize_device_identity(&tx).await?;
+            replace_header(&tx, &vault.header).await?;
+
+            tx.commit().await?;
             return Ok(vault);
         }
 
@@ -90,18 +95,16 @@ impl VaultStore {
         let remote = Remote::new(url)?;
         let client_id = Uuid::new_v4().to_string();
         let header = wrap_secret(vault_id, password, &secret)?;
-        let vault = Vault::from_secret(self.db.clone(), header, client_id.clone(), &secret)?;
-        let reply = remote
-            .snapshot(&vault)
-            .await
-            .map_err(|error| match error {
-                Error::Authentication | Error::RegistrationConflict => Error::RecoveryMismatch,
-                other => other,
-            })?;
+        let mut vault = Vault::from_secret(self.db.clone(), header, client_id.clone(), &secret)?;
+        let reply = remote.snapshot(&vault).await.map_err(|error| match error {
+            Error::Authentication | Error::RegistrationConflict => Error::RecoveryMismatch,
+            other => other,
+        })?;
         vault.validate_updates(&reply.entries)?;
 
         let tx = self.db.begin().await?;
         insert_header(&tx, &vault.header, &client_id, &vault.public_key_bytes()).await?;
+        vault.initialize_device_identity(&tx).await?;
         store_url(&tx, &remote.url).await?;
         for entry in &reply.entries {
             apply_lww(&tx, entry).await?;

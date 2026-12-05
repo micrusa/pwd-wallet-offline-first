@@ -35,6 +35,11 @@ impl VaultStore {
                 wrapped_secret BLOB NOT NULL,
                 public_key BLOB NOT NULL
             )",
+            "CREATE TABLE IF NOT EXISTS device_identity (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                public_key BLOB NOT NULL,
+                wrapped_private_key BLOB NOT NULL
+            )",
             "CREATE TABLE IF NOT EXISTS entries (
                 id TEXT PRIMARY KEY NOT NULL,
                 updated_at INTEGER NOT NULL,
@@ -76,6 +81,7 @@ impl VaultStore {
             "DELETE FROM outbox",
             "DELETE FROM sync_config",
             "DELETE FROM entries",
+            "DELETE FROM device_identity",
             "DELETE FROM vault_header",
         ] {
             tx.execute_unprepared(statement).await?;
@@ -131,4 +137,49 @@ pub(crate) async fn replace_header(db: &impl ConnectionTrait, header: &Header) -
 
 pub(crate) fn sql(query: &str, values: impl IntoIterator<Item = Value>) -> Statement {
     Statement::from_sql_and_values(DbBackend::Sqlite, query, values)
+}
+
+#[cfg(feature = "sync")]
+pub(crate) async fn load_or_create_device_signer(
+    db: &impl ConnectionTrait,
+    secret: &[u8],
+    client_id: &str,
+) -> Result<ed25519_dalek::SigningKey> {
+    use crate::crypto;
+
+    let signer = crypto::generate_device_signing_key()?;
+
+    let public_key = signer.verifying_key().to_bytes();
+
+    let wrapped = crypto::wrap_device_signing_key(secret, client_id, &signer)?;
+
+    db.execute(sql(
+        "INSERT INTO device_identity
+         (singleton, public_key, wrapped_private_key)
+         VALUES (1, ?, ?)
+         ON CONFLICT(singleton) DO NOTHING",
+        [public_key.to_vec().into(), wrapped.into()],
+    ))
+    .await?;
+
+    let row = db
+        .query_one(sql(
+            "SELECT public_key, wrapped_private_key
+             FROM device_identity WHERE singleton = 1",
+            [],
+        ))
+        .await?
+        .ok_or(Error::Crypto)?;
+
+    let stored_public: Vec<u8> = row.try_get("", "public_key")?;
+
+    let wrapped: Vec<u8> = row.try_get("", "wrapped_private_key")?;
+
+    let signer = crypto::unwrap_device_signing_key(secret, client_id, &wrapped)?;
+
+    if stored_public.as_slice() != signer.verifying_key().to_bytes().as_slice() {
+        return Err(Error::Crypto);
+    }
+
+    Ok(signer)
 }

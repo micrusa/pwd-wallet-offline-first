@@ -1,4 +1,4 @@
-use sea_orm::{ConnectionTrait, DatabaseConnection};
+use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -18,9 +18,25 @@ impl VaultStore {
         let mut secret = Zeroizing::new([0; 32]);
         crypto::random(secret.as_mut())?;
         let header = wrap_secret(vault_id, password, secret.as_ref())?;
-        let vault =
-            Vault::from_secret(self.db.clone(), header.clone(), client_id.clone(), secret.as_ref())?;
-        insert_header(&self.db, &header, &client_id, &vault.public_key_bytes()).await?;
+        let vault = Vault::from_secret(
+            self.db.clone(),
+            header.clone(),
+            client_id.clone(),
+            secret.as_ref(),
+        )?;
+
+        let tx = self.db.begin().await?;
+
+        insert_header(&tx, &header, &client_id, &vault.public_key_bytes()).await?;
+
+        #[cfg(feature = "sync")]
+        let vault = {
+            let mut vault = vault;
+            vault.initialize_device_identity(&tx).await?;
+            vault
+        };
+
+        tx.commit().await?;
         Ok(vault)
     }
 
@@ -31,7 +47,7 @@ impl VaultStore {
             .await?
             .ok_or(Error::NotInitialized)?;
         let client_id: String = row.try_get("", "client_id")?;
-        Vault::from_password(
+        let vault = Vault::from_password(
             self.db.clone(),
             Header {
                 vault_id: row.try_get("", "vault_id")?,
@@ -41,7 +57,19 @@ impl VaultStore {
             },
             client_id,
             password,
-        )
+        )?;
+
+        #[cfg(feature = "sync")]
+        let vault = {
+            let mut vault = vault;
+            let tx = self.db.begin().await?;
+            vault.check_local_vault(&tx).await?;
+            vault.initialize_device_identity(&tx).await?;
+            tx.commit().await?;
+            vault
+        };
+
+        Ok(vault)
     }
 }
 
@@ -54,6 +82,8 @@ pub struct Vault {
     pub(crate) key: Zeroizing<[u8; 32]>,
     #[cfg(feature = "sync")]
     pub(crate) signer: ed25519_dalek::SigningKey,
+    #[cfg(feature = "sync")]
+    pub(crate) device_signer: Option<ed25519_dalek::SigningKey>,
     #[cfg(feature = "sync")]
     pub(crate) sync_gate: tokio::sync::Mutex<()>,
 }
@@ -74,6 +104,8 @@ impl Vault {
             secret: Zeroizing::new(secret.try_into().map_err(|_| Error::Crypto)?),
             #[cfg(feature = "sync")]
             signer: crypto::signing_key(secret)?,
+            #[cfg(feature = "sync")]
+            device_signer: None,
             #[cfg(feature = "sync")]
             sync_gate: tokio::sync::Mutex::new(()),
         })
@@ -149,4 +181,28 @@ pub(crate) fn wrap_secret(vault_id: String, password: &str, secret: &[u8]) -> Re
         salt: salt.to_vec(),
         wrapped_secret,
     })
+}
+
+#[cfg(feature = "sync")]
+impl Vault {
+    pub(crate) async fn initialize_device_identity(
+        &mut self,
+        db: &impl ConnectionTrait,
+    ) -> Result<()> {
+        let signer =
+            crate::storage::load_or_create_device_signer(db, self.secret.as_ref(), &self.client_id)
+                .await?;
+
+        self.device_signer = Some(signer);
+
+        Ok(())
+    }
+
+    /// Returns the public key of this device.
+    pub fn device_public_key(&self) -> Result<[u8; 32]> {
+        self.device_signer
+            .as_ref()
+            .map(|signer| signer.verifying_key().to_bytes())
+            .ok_or(Error::Crypto)
+    }
 }
