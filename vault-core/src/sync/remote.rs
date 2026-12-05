@@ -84,7 +84,12 @@ impl Remote {
         Ok(challenge.nonce)
     }
 
-    pub(super) async fn register(&self, vault: &Vault) -> Result<DeviceRegistrationReply> {
+    pub(super) async fn register(
+        &self,
+        vault: &Vault,
+        allow_create: bool,
+    ) -> Result<DeviceRegistrationReply> {
+        let nonce = self.challenge().await?;
         let account_public_key = vault.signer.verifying_key().to_bytes();
         let device_public_key = vault.device_public_key()?;
 
@@ -93,6 +98,8 @@ impl Remote {
             &vault.client_id,
             &account_public_key,
             &device_public_key,
+            &nonce,
+            allow_create,
         )?;
 
         let device_signer = vault.device_signer.as_ref().ok_or(Error::Crypto)?;
@@ -105,6 +112,8 @@ impl Remote {
                     client_id: vault.client_id.clone(),
                     account_public_key,
                     device_public_key,
+                    nonce,
+                    allow_create,
                     account_signature: vault.signer.sign(&message).to_vec(),
                     device_signature: device_signer.sign(&message).to_vec(),
                 }),

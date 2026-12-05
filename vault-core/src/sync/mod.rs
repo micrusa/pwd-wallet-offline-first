@@ -31,7 +31,7 @@ impl Vault {
             };
         }
         check_existing_entry_sizes(&self.db).await?;
-        remote.register(self).await?;
+        remote.register(self, true).await?;
         let tx = self.db.begin().await?;
         self.check_local_vault(&tx).await?;
         check_existing_entry_sizes(&tx).await?;
@@ -63,7 +63,7 @@ impl Vault {
         if let Some(url) = configured_url(&self.db).await? {
             let remote = Remote::new(&url)?;
 
-            let registration = remote.register(self).await?;
+            let registration = remote.register(self, false).await?;
 
             if registration.status != crate::protocol::DeviceStatus::Approved {
                 return Err(Error::DevicePending);

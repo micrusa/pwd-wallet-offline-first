@@ -26,14 +26,37 @@ async fn signed_requests_are_required_and_challenges_are_single_use() {
     let account_signer = SigningKey::from_bytes(&[9; 32]);
     let account_public_key = account_signer.verifying_key().to_bytes();
 
-    let message =
-        device_registration_message(vault_id, client_id, &account_public_key, &public_key).unwrap();
+    let registration_challenge: Challenge = client
+        .post(format!("{}/v1/challenge", server.url()))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    let nonce = registration_challenge.nonce;
+    let allow_create = true;
+
+    let message = device_registration_message(
+        vault_id,
+        client_id,
+        &account_public_key,
+        &public_key,
+        &nonce,
+        allow_create,
+    )
+    .unwrap();
 
     let mut registration = DeviceRegistrationRequest {
         vault_id: vault_id.into(),
         client_id: client_id.into(),
         account_public_key,
         device_public_key: public_key,
+        nonce,
+        allow_create,
         account_signature: account_signer.sign(&message).to_vec(),
         device_signature: vec![0; 64],
     };

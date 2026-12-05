@@ -47,15 +47,26 @@ async fn register(client: &reqwest::Client, server: &Server, signer: &SigningKey
 
     let device_public_key = device_signer.verifying_key().to_bytes();
 
-    let message =
-        device_registration_message(VAULT_ID, client_id, &account_public_key, &device_public_key)
-            .unwrap();
+    let nonce = challenge(client, server).await;
+    let allow_create = true;
+
+    let message = device_registration_message(
+        VAULT_ID,
+        client_id,
+        &account_public_key,
+        &device_public_key,
+        &nonce,
+        allow_create,
+    )
+    .unwrap();
 
     let registration = DeviceRegistrationRequest {
         vault_id: VAULT_ID.into(),
         client_id: client_id.into(),
         account_public_key,
         device_public_key,
+        nonce,
+        allow_create,
         account_signature: account.sign(&message).to_vec(),
         device_signature: device_signer.sign(&message).to_vec(),
     };

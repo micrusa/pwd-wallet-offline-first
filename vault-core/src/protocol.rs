@@ -298,6 +298,8 @@ pub struct DeviceRegistrationRequest {
     pub client_id: String,
     pub account_public_key: [u8; 32],
     pub device_public_key: [u8; 32],
+    pub nonce: [u8; 32],
+    pub allow_create: bool,
     pub account_signature: Vec<u8>,
     pub device_signature: Vec<u8>,
 }
@@ -323,13 +325,17 @@ pub fn device_registration_message(
     client_id: &str,
     account_public_key: &[u8; 32],
     device_public_key: &[u8; 32],
+    nonce: &[u8; 32],
+    allow_create: bool,
 ) -> serde_json::Result<Vec<u8>> {
     serde_json::to_vec(&(
-        "pwdwallet/v2/device/register",
+        "pwdwallet/v3/device/register",
         vault_id,
         client_id,
         account_public_key,
         device_public_key,
+        nonce,
+        allow_create,
     ))
 }
 
@@ -382,18 +388,25 @@ mod device_security_protocol_tests {
 
     #[test]
     fn registration_binds_device_public_key() {
-        let original = device_registration_message(VAULT, MEMBER, &[1; 32], &[2; 32]).unwrap();
+        let original =
+            device_registration_message(VAULT, MEMBER, &[1; 32], &[2; 32], &[42; 32], true)
+                .unwrap();
 
-        let modified = device_registration_message(VAULT, MEMBER, &[1; 32], &[3; 32]).unwrap();
+        let modified =
+            device_registration_message(VAULT, MEMBER, &[1; 32], &[3; 32], &[42; 32], true)
+                .unwrap();
 
         assert_ne!(original, modified);
     }
 
     #[test]
     fn registration_binds_client_id() {
-        let original = device_registration_message(VAULT, MEMBER, &[1; 32], &[2; 32]).unwrap();
+        let original =
+            device_registration_message(VAULT, MEMBER, &[1; 32], &[2; 32], &[42; 32], true)
+                .unwrap();
 
-        let modified = device_registration_message(VAULT, OWNER, &[1; 32], &[2; 32]).unwrap();
+        let modified =
+            device_registration_message(VAULT, OWNER, &[1; 32], &[2; 32], &[42; 32], true).unwrap();
 
         assert_ne!(original, modified);
     }

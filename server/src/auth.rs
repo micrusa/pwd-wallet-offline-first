@@ -24,7 +24,6 @@ pub(crate) async fn challenge(State(db): State<DatabaseConnection>) -> ResultApi
         )
     })?;
     let tx = db.begin().await?;
-    load_vault(&tx).await?;
     tx.execute_unprepared("DELETE FROM challenges WHERE expiry < unixepoch()")
         .await?;
     let result = tx

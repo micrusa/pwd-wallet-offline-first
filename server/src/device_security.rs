@@ -25,6 +25,8 @@ pub(crate) async fn register(
         &request.client_id,
         &request.account_public_key,
         &request.device_public_key,
+        &request.nonce,
+        request.allow_create,
     )?;
 
     // Verify ownership of the account signing key.
@@ -42,6 +44,17 @@ pub(crate) async fn register(
     )?;
 
     let tx = db.begin().await?;
+
+    crate::auth::consume_challenge(&tx, &request.nonce).await?;
+
+    if !request.allow_create
+        && tx
+            .query_one(sql("SELECT singleton FROM vault WHERE singleton = 1", []))
+            .await?
+            .is_none()
+    {
+        return Err(crate::error::not_found());
+    }
 
     let inserted = tx
         .execute(sql(
@@ -250,7 +263,19 @@ mod tests {
 
     const DEVICE_B: &str = "33333333-3333-4333-8333-333333333333";
 
-    fn request(client_id: &str, device_seed: u8) -> DeviceRegistrationRequest {
+    async fn request(
+        db: &DatabaseConnection,
+        client_id: &str,
+        device_seed: u8,
+    ) -> DeviceRegistrationRequest {
+        let nonce = crate::auth::challenge(State(db.clone()))
+            .await
+            .ok()
+            .unwrap()
+            .0
+            .nonce;
+        let allow_create = true;
+
         let account = SigningKey::from_bytes(&[7; 32]);
         let device = SigningKey::from_bytes(&[device_seed; 32]);
 
@@ -258,18 +283,55 @@ mod tests {
 
         let device_public_key = device.verifying_key().to_bytes();
 
-        let message =
-            device_registration_message(VAULT, client_id, &account_public_key, &device_public_key)
-                .unwrap();
+        let message = device_registration_message(
+            VAULT,
+            client_id,
+            &account_public_key,
+            &device_public_key,
+            &nonce,
+            allow_create,
+        )
+        .unwrap();
 
         DeviceRegistrationRequest {
             vault_id: VAULT.into(),
             client_id: client_id.into(),
             account_public_key,
             device_public_key,
+            nonce,
+            allow_create,
             account_signature: account.sign(&message).to_vec(),
             device_signature: device.sign(&message).to_vec(),
         }
+    }
+
+    #[tokio::test]
+    async fn registration_challenge_cannot_be_replayed() {
+        let dir = tempdir().unwrap();
+        let db = crate::database::open(&dir.path().join("server.sqlite"))
+            .await
+            .unwrap();
+
+        let original = request(&db, DEVICE_A, 10).await;
+
+        let replay: DeviceRegistrationRequest =
+            serde_json::from_slice(&serde_json::to_vec(&original).unwrap()).unwrap();
+
+        assert!(register(State(db.clone()), Json(original)).await.is_ok());
+
+        let result = register(State(db.clone()), Json(replay)).await;
+
+        assert_eq!(
+            result.err().unwrap().0,
+            axum::http::StatusCode::UNAUTHORIZED
+        );
+
+        let fresh = request(&db, DEVICE_A, 10).await;
+
+        let reply = register(State(db), Json(fresh)).await.ok().unwrap().0;
+
+        assert_eq!(reply.status, DeviceStatus::Approved);
+        assert_eq!(reply.role, DeviceRole::Owner);
     }
 
     #[tokio::test]
@@ -279,7 +341,7 @@ mod tests {
             .await
             .unwrap();
 
-        let result = register(State(db), Json(request(DEVICE_A, 10))).await;
+        let result = register(State(db.clone()), Json(request(&db, DEVICE_A, 10).await)).await;
 
         let Json(reply) = result.ok().unwrap();
 
@@ -295,12 +357,12 @@ mod tests {
             .unwrap();
 
         assert!(
-            register(State(db.clone()), Json(request(DEVICE_A, 10)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_A, 10).await),)
                 .await
                 .is_ok()
         );
 
-        let result = register(State(db), Json(request(DEVICE_B, 11))).await;
+        let result = register(State(db.clone()), Json(request(&db, DEVICE_B, 11).await)).await;
 
         let Json(reply) = result.ok().unwrap();
 
@@ -315,7 +377,7 @@ mod tests {
             .await
             .unwrap();
 
-        let mut invalid = request(DEVICE_A, 10);
+        let mut invalid = request(&db, DEVICE_A, 10).await;
         invalid.device_signature = vec![0; 64];
 
         assert!(register(State(db), Json(invalid),).await.is_err());
@@ -328,7 +390,7 @@ mod tests {
             .await
             .unwrap();
 
-        let mut invalid = request(DEVICE_A, 10);
+        let mut invalid = request(&db, DEVICE_A, 10).await;
         invalid.account_signature = vec![0; 64];
 
         assert!(register(State(db), Json(invalid),).await.is_err());
@@ -342,13 +404,13 @@ mod tests {
             .unwrap();
 
         assert!(
-            register(State(db.clone()), Json(request(DEVICE_A, 10)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_A, 10).await),)
                 .await
                 .is_ok()
         );
 
         assert!(
-            register(State(db), Json(request(DEVICE_A, 11)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_A, 11).await),)
                 .await
                 .is_err()
         );
@@ -362,13 +424,13 @@ mod tests {
             .unwrap();
 
         assert!(
-            register(State(db.clone()), Json(request(DEVICE_A, 10)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_A, 10).await),)
                 .await
                 .is_ok()
         );
 
         assert!(
-            register(State(db), Json(request(DEVICE_B, 10)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_B, 10).await),)
                 .await
                 .is_err()
         );
@@ -382,13 +444,13 @@ mod tests {
             .unwrap();
 
         assert!(
-            register(State(db.clone()), Json(request(DEVICE_A, 10)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_A, 10).await),)
                 .await
                 .is_ok()
         );
 
         for _ in 0..2 {
-            let result = register(State(db.clone()), Json(request(DEVICE_B, 11))).await;
+            let result = register(State(db.clone()), Json(request(&db, DEVICE_B, 11).await)).await;
 
             let Json(reply) = result.ok().unwrap();
 
@@ -405,13 +467,13 @@ mod tests {
             .unwrap();
 
         assert!(
-            register(State(db.clone()), Json(request(DEVICE_A, 10)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_A, 10).await),)
                 .await
                 .is_ok()
         );
 
         assert!(
-            register(State(db.clone()), Json(request(DEVICE_B, 11)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_B, 11).await),)
                 .await
                 .is_ok()
         );
@@ -427,7 +489,7 @@ mod tests {
         .unwrap();
 
         assert!(
-            register(State(db), Json(request(DEVICE_B, 11)),)
+            register(State(db.clone()), Json(request(&db, DEVICE_B, 11).await),)
                 .await
                 .is_err()
         );
@@ -527,7 +589,19 @@ mod approval_tests {
 
     const OTHER: &str = "44444444-4444-4444-8444-444444444444";
 
-    fn registration(client_id: &str, seed: u8) -> DeviceRegistrationRequest {
+    async fn registration(
+        db: &DatabaseConnection,
+        client_id: &str,
+        seed: u8,
+    ) -> DeviceRegistrationRequest {
+        let nonce = crate::auth::challenge(State(db.clone()))
+            .await
+            .ok()
+            .unwrap()
+            .0
+            .nonce;
+        let allow_create = true;
+
         let account = SigningKey::from_bytes(&[7; 32]);
         let device = SigningKey::from_bytes(&[seed; 32]);
 
@@ -535,15 +609,23 @@ mod approval_tests {
 
         let device_public_key = device.verifying_key().to_bytes();
 
-        let message =
-            device_registration_message(VAULT, client_id, &account_public_key, &device_public_key)
-                .unwrap();
+        let message = device_registration_message(
+            VAULT,
+            client_id,
+            &account_public_key,
+            &device_public_key,
+            &nonce,
+            allow_create,
+        )
+        .unwrap();
 
         DeviceRegistrationRequest {
             vault_id: VAULT.into(),
             client_id: client_id.into(),
             account_public_key,
             device_public_key,
+            nonce,
+            allow_create,
             account_signature: account.sign(&message).to_vec(),
             device_signature: device.sign(&message).to_vec(),
         }
@@ -557,13 +639,13 @@ mod approval_tests {
             .unwrap();
 
         assert!(
-            register(State(db.clone()), Json(registration(OWNER, 10)),)
+            register(State(db.clone()), Json(registration(&db, OWNER, 10).await),)
                 .await
                 .is_ok()
         );
 
         assert!(
-            register(State(db.clone()), Json(registration(MEMBER, 11)),)
+            register(State(db.clone()), Json(registration(&db, MEMBER, 11).await),)
                 .await
                 .is_ok()
         );
@@ -627,7 +709,7 @@ mod approval_tests {
 
         assert_eq!(status(&db, MEMBER).await, "approved");
 
-        let reply = register(State(db.clone()), Json(registration(MEMBER, 11)))
+        let reply = register(State(db.clone()), Json(registration(&db, MEMBER, 11).await))
             .await
             .ok()
             .unwrap()
@@ -642,7 +724,7 @@ mod approval_tests {
         let (_dir, db) = setup().await;
 
         assert!(
-            register(State(db.clone()), Json(registration(OTHER, 12)),)
+            register(State(db.clone()), Json(registration(&db, OTHER, 12).await),)
                 .await
                 .is_ok()
         );
@@ -663,7 +745,7 @@ mod approval_tests {
         assert!(approve(State(db.clone()), Json(request),).await.is_ok());
 
         assert!(
-            register(State(db.clone()), Json(registration(OTHER, 12)),)
+            register(State(db.clone()), Json(registration(&db, OTHER, 12).await),)
                 .await
                 .is_ok()
         );
@@ -724,7 +806,7 @@ mod approval_tests {
         let (_dir, db) = setup().await;
 
         assert!(
-            register(State(db.clone()), Json(registration(OTHER, 12)),)
+            register(State(db.clone()), Json(registration(&db, OTHER, 12).await),)
                 .await
                 .is_ok()
         );
@@ -926,7 +1008,7 @@ mod approval_tests {
 
         assert!(change(&db, DeviceAccessAction::Remove).await.is_ok());
 
-        let reply = register(State(db.clone()), Json(registration(MEMBER, 11)))
+        let reply = register(State(db.clone()), Json(registration(&db, MEMBER, 11).await))
             .await
             .ok()
             .unwrap()
@@ -949,7 +1031,7 @@ mod approval_tests {
         assert!(change(&db, DeviceAccessAction::Remove).await.is_ok());
 
         assert!(
-            register(State(db.clone()), Json(registration(MEMBER, 99)),)
+            register(State(db.clone()), Json(registration(&db, MEMBER, 99).await),)
                 .await
                 .is_err()
         );
@@ -964,19 +1046,19 @@ mod approval_tests {
         assert!(change(&db, DeviceAccessAction::Revoke).await.is_ok());
 
         assert!(
-            register(State(db.clone()), Json(registration(MEMBER, 11)),)
+            register(State(db.clone()), Json(registration(&db, MEMBER, 11).await),)
                 .await
                 .is_err()
         );
 
         assert!(
-            register(State(db.clone()), Json(registration(MEMBER, 99)),)
+            register(State(db.clone()), Json(registration(&db, MEMBER, 99).await),)
                 .await
                 .is_err()
         );
 
         assert!(
-            register(State(db.clone()), Json(registration(OTHER, 11)),)
+            register(State(db.clone()), Json(registration(&db, OTHER, 11).await),)
                 .await
                 .is_err()
         );
@@ -1157,7 +1239,7 @@ mod approval_tests {
 
             if action == DeviceAccessAction::Remove {
                 assert!(
-                    register(State(db.clone()), Json(registration(MEMBER, 11)),)
+                    register(State(db.clone()), Json(registration(&db, MEMBER, 11).await),)
                         .await
                         .is_ok()
                 );
@@ -1247,7 +1329,7 @@ mod approval_tests {
         assert_eq!(role(&db, MEMBER).await, "owner");
 
         assert!(
-            register(State(db.clone()), Json(registration(OTHER, 12)),)
+            register(State(db.clone()), Json(registration(&db, OTHER, 12).await),)
                 .await
                 .is_ok()
         );
