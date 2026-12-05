@@ -1,57 +1,604 @@
 # Offline-First Password Wallet
 
-An offline-first, end-to-end encrypted desktop password wallet built with Rust, Tauri, Axum, and SQLite (SeaORM).
+An offline-first, end-to-end encrypted desktop password wallet
+built with Rust, Tauri, Axum, and SQLite (SeaORM).
 
-## Goals
+The project explores secure replication, offline availability,
+device authentication, causal consistency, and conflict resolution
+in a distributed system.
 
-- **Offline-first**: Entries are stored locally in an encrypted SQLite database and work without network access.
-- **Automatic sync**: Changes replicate automatically when the sync server is reachable.
-- **End-to-end encryption**: The server only sees encrypted blobs, never cleartext entries or local passwords.
-- **Key recovery**: Configurable M-of-N Shamir Secret Sharing (default 2-of-3) lets you restore your vault on a new device or reset a forgotten local password.
+## Goals and Features
 
-## Architecture
+- **Offline-first**: Password entries are stored locally and remain
+  accessible without network connectivity.
+- **Automatic synchronization**: Local changes are replicated when
+  the synchronization server becomes reachable.
+- **End-to-end encryption**: Password entry contents are encrypted
+  on the client before transmission.
+- **Key recovery**: Configurable M-of-N Shamir Secret Sharing
+  (default 2-of-3) supports vault recovery.
+- **Individual device authentication**: Each device has its own
+  persistent Ed25519 signing key.
+- **Owner approval**: New devices require approval before they can
+  synchronize vault entries.
+- **Multiple owners**: Approved devices can be promoted to owners.
+- **Device removal and revocation**: Devices can be temporarily
+  removed or permanently revoked.
+- **Causal synchronization**: Version vectors track the causal
+  history of password entries.
+- **Conflict detection**: Concurrent modifications are detected
+  without relying exclusively on physical timestamps.
+- **Manual conflict resolution**: Conflicting versions are preserved
+  and presented to the user for resolution.
 
-- **Cryptography**:
-  - A random 256-bit **master key** is generated per vault.
-  - On each device, a **local password** derives a wrapping key via **Argon2id** to protect the master key in the local SQLite keyvault.
-  - From the master key, **HKDF-SHA256** derives:
-    - an **AES-256-GCM** key for entry encryption (with vault/entry AAD), and
-    - an **Ed25519** keypair for challenge-response server authentication.
-  - **Shamir Secret Sharing** (configurable M-of-N, base64url-encoded) splits the master key into recovery shares so a vault can be restored from the server without needing any device's local password.
-- **Replication**:
-  - The server hosts a **single vault**, stores an encrypted copy of all entries, and maintains a **per-client queue** of pending updates until acknowledged (`POST /v1/sync`, `POST /v1/ack`).
-  - Conflicts are resolved automatically with **Last-Write-Wins** (last modification prevails).
-- **Layout**:
-  - `vault-core/` — encryption, local SQLite storage, Shamir recovery, and sync client.
-  - `server/` — single-vault Axum HTTP sync server with per-client queues.
-  - `desktop/` — Tauri desktop app and minimalistic UI.
+## System Architecture
 
-## Deployment
+The system follows a client-server replication architecture.
+Each device maintains its own local vault and can operate independently
+of the synchronization server.
 
-Start the sync server with Docker Compose:
+The server coordinates synchronization, authenticates devices,
+manages access permissions, and stores encrypted entry versions
+and pending synchronization queues.
 
-```sh
-docker compose up -d
+```mermaid
+flowchart TB
+    subgraph A["Device A - Owner"]
+        UIA["Tauri Desktop UI"]
+        COREA["Rust Vault Core"]
+        DBA[("Local SQLite")]
+        UIA <--> COREA
+        COREA <--> DBA
+    end
+
+    subgraph B["Device B - Member"]
+        UIB["Tauri Desktop UI"]
+        COREB["Rust Vault Core"]
+        DBB[("Local SQLite")]
+        UIB <--> COREB
+        COREB <--> DBB
+    end
+
+    subgraph SERVER["Synchronization Server"]
+        API["Axum HTTP API"]
+        AUTH["Device Authentication"]
+        ACCESS["Owner and Access Management"]
+        SYNC["Causal Replication"]
+        DB[("Server SQLite")]
+
+        API --> AUTH
+        AUTH --> ACCESS
+        AUTH --> SYNC
+        ACCESS <--> DB
+        SYNC <--> DB
+    end
+
+    COREA <-->|Signed requests and encrypted entries| API
+    COREB <-->|Signed requests and encrypted entries| API
 ```
 
-The server listens on `http://127.0.0.1:3000` (override with `PWDWALLET_PORT`) and persists its SQLite database in the `vault-data` Docker volume. For remote access, place it behind an HTTPS reverse proxy.
+### Client Responsibilities
 
-Run the desktop client locally (requires Rust and [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)):
+Each client is responsible for:
+
+- Encrypting and decrypting password entries.
+- Protecting the master key with a local password.
+- Maintaining a persistent device identity.
+- Storing local entries and pending outgoing updates.
+- Generating and comparing version vectors.
+- Detecting and preserving conflicting versions.
+- Presenting conflicts to the user.
+- Generating and reconstructing recovery shares.
+
+### Server Responsibilities
+
+The synchronization server is responsible for:
+
+- Authenticating signed device requests.
+- Managing registered devices and their permissions.
+- Enforcing owner approval and revocation.
+- Maintaining an encrypted replica of vault entries.
+- Comparing version vectors and preserving concurrent versions.
+- Maintaining per-device synchronization queues.
+- Processing acknowledgements after successful synchronization.
+
+The server does not need access to plaintext password entries
+or the vault master key.
+
+## Cryptography
+
+### Master Key and Local Password
+
+A random 256-bit master key is generated for each vault.
+
+On each device, a local password derives a wrapping key using
+Argon2id. This wrapping key protects the master key stored in
+the local SQLite database.
+
+Different devices may use different local passwords while
+sharing the same vault master key.
+
+### Entry Encryption
+
+HKDF-SHA256 derives an entry encryption key from the master key.
+
+Password entries are encrypted using AES-256-GCM.
+Additional authenticated data binds encrypted entries to their
+vault and entry identifiers.
+
+### Account and Device Authentication
+
+The vault uses an account-level Ed25519 signing key derived
+from the master key for account-level registration operations.
+
+Each device additionally generates its own independent
+Ed25519 signing key.
+
+The device signing key is stored locally in encrypted form.
+
+Synchronization requests use device-specific signatures and
+server-issued challenges. Challenges are single-use to
+protect against request replay.
+
+Possession of the vault recovery shares alone does not
+automatically grant synchronization access.
+
+### Recovery
+
+Shamir Secret Sharing splits the master key into a configurable
+number of recovery shares.
+
+For example, a 2-of-3 configuration creates three shares,
+of which any two are sufficient to reconstruct the master key.
+
+Recovery shares should be stored separately and securely.
+
+A recovered device must receive owner approval before it can
+synchronize with the server.
+
+## Device Management
+
+### Device Roles
+
+| Role | Permissions |
+| --- | --- |
+| Owner | Synchronize entries and manage other devices |
+| Member | Synchronize entries after approval |
+
+The first device registered with a new vault becomes its owner.
+
+Owners can approve new devices, promote members, demote other
+owners, remove devices, and permanently revoke device access.
+
+The last remaining owner cannot be demoted.
+
+### Device States
+
+| State | Description |
+| --- | --- |
+| Pending | Registered but awaiting owner approval |
+| Approved | Authorized to synchronize |
+| Removed | Access disabled; may request approval again |
+| Revoked | Existing device identity permanently blocked |
+| Legacy | Older device identity without current authentication support |
+
+Removing or revoking a device prevents further authorized
+synchronization. It does not remotely erase data already
+stored on that device.
+
+## Replication and Synchronization
+
+The server hosts a single vault and maintains an encrypted
+replica of its entries.
+
+Each approved device has a synchronization queue containing
+pending entry updates.
+
+When a device reconnects:
+
+1. It authenticates using its device signing key.
+2. It submits pending local updates.
+3. The server compares incoming version vectors with stored versions.
+4. Concurrent versions are preserved.
+5. Pending updates are returned to the device.
+6. The client commits the received updates locally.
+7. The client acknowledges successfully received versions.
+8. Acknowledged queue items are removed when all required
+   current versions have been acknowledged.
+
+If synchronization fails, pending updates can be retried.
+
+## Conflict Detection and Resolution
+
+### Version Vectors
+
+Each entry version contains a version vector that maps
+device identifiers to logical counters.
+
+For example:
+
+| Version | Device A | Device B |
+| --- | ---: | ---: |
+| Original | 1 | 0 |
+| Updated on A | 2 | 0 |
+| Updated on B | 1 | 1 |
+| Resolved on A | 3 | 1 |
+
+The versions created on A and B are concurrent because
+neither version vector dominates the other.
+
+Version vectors distinguish between:
+
+- Equal versions.
+- Causally older versions.
+- Causally newer versions.
+- Concurrent versions.
+
+Causally obsolete versions can be replaced.
+Concurrent versions are preserved instead of silently
+discarding one of the modifications.
+
+### Manual Conflict Resolution
+
+When an entry contains concurrent versions, the desktop
+application displays a conflict indicator.
+
+The user can inspect the conflicting versions and select
+the version that should be retained.
+
+The client merges the version vectors and increments its
+own logical counter to create a new version that causally
+supersedes the conflicting versions.
+
+The resolved version is then synchronized to other devices.
+
+### Offline Conflict Scenario
+
+```mermaid
+sequenceDiagram
+    participant A as Device A
+    participant S as Sync Server
+    participant B as Device B
+
+    Note over A,B: Both devices have the same entry
+
+    Note over A,B: Server unavailable
+
+    A->>A: Edit entry locally
+    B->>B: Edit same entry locally
+
+    Note over A,B: Server becomes reachable
+
+    A->>S: Send encrypted version A
+    B->>S: Send encrypted version B
+
+    S->>S: Compare version vectors
+    S->>S: Detect concurrent versions
+    S->>S: Preserve both versions
+
+    S-->>B: Return conflicting versions
+    B->>S: Acknowledge received versions
+
+    A->>S: Synchronize again
+    S-->>A: Return conflicting versions
+    A->>S: Acknowledge received versions
+
+    A->>A: User selects preferred version
+    A->>A: Merge vectors and increment counter
+
+    A->>S: Send resolved encrypted version
+    S->>S: Replace causally obsolete versions
+
+    B->>S: Synchronize
+    S-->>B: Return resolved version
+    B->>S: Acknowledge resolved version
+
+    Note over A,B: Both devices converge
+```
+
+## Repository Structure
+
+| Directory | Responsibility |
+| --- | --- |
+| `vault-core/` | Cryptography, local storage, recovery, synchronization, and conflict management |
+| `server/` | Axum HTTP server, device authentication, access management, and replication |
+| `desktop/` | Tauri desktop application and user interface |
+
+## Technology Stack
+
+| Technology | Purpose |
+| --- | --- |
+| Rust | Core implementation and server |
+| Tauri 2 | Desktop application framework |
+| HTML, CSS, JavaScript | User interface |
+| Axum 0.8 | HTTP API |
+| SeaORM 1.1 | Database access |
+| SQLite | Persistent local and server storage |
+| Tokio | Asynchronous execution |
+| Reqwest | HTTP client |
+| AES-256-GCM | Authenticated encryption |
+| Argon2id | Password-based key derivation |
+| HKDF-SHA256 | Cryptographic key derivation |
+| Ed25519 | Digital signatures |
+| Shamir Secret Sharing | Master key recovery |
+
+## Installation
+
+### Prerequisites
+
+- Git
+- A recent stable Rust toolchain with Rust 2024 edition support
+- Cargo
+- Platform-specific Tauri 2 dependencies
+
+See the official Tauri prerequisites:
+
+https://v2.tauri.app/start/prerequisites/
+
+On macOS, install the Xcode Command Line Tools if necessary:
+
+```sh
+xcode-select --install
+```
+
+Install Rust if it is not already available:
+
+https://rustup.rs/
+
+Verify the installation:
+
+```sh
+rustc --version
+cargo --version
+```
+
+### Clone the Repository
+
+```sh
+git clone https://github.com/micrusa/pwd-wallet-offline-first.git
+cd pwd-wallet-offline-first
+```
+
+Before the device-security changes are merged into main,
+switch to the implementation branch:
+
+```sh
+git switch feature/device-security
+```
+
+### Option 1: Run Without Docker
+
+Start the synchronization server:
+
+```sh
+cargo run --locked -p pwdwallet-server
+```
+
+The default server address is:
+
+```text
+http://127.0.0.1:3000
+```
+
+The server uses a local SQLite database.
+
+To configure a different database path or listening address:
+
+```sh
+PWDWALLET_DB=server-test.sqlite \
+PWDWALLET_BIND=127.0.0.1:3005 \
+cargo run --locked -p pwdwallet-server
+```
+
+Open a second terminal and start the desktop application:
 
 ```sh
 cargo run --locked -p pwdwallet-desktop
 ```
 
+Docker is not required for local development.
+
+### Option 2: Run the Server With Docker
+
+Start the synchronization server using the provided
+Docker Compose configuration:
+
+```sh
+docker compose up -d
+```
+
+The default exposed port is 3000. The original Compose
+configuration supports the PWDWALLET_PORT setting.
+
+Server data is persisted in the vault-data Docker volume.
+
+Start the desktop application locally:
+
+```sh
+cargo run --locked -p pwdwallet-desktop
+```
+
+For remote deployments, use an HTTPS reverse proxy.
+
+### Connecting Physical Devices
+
+To make a native server accessible on a trusted local network:
+
+```sh
+PWDWALLET_BIND=0.0.0.0:3000 \
+cargo run --locked -p pwdwallet-server
+```
+
+Configure the clients using the server machine's LAN IP address,
+for example:
+
+```text
+http://192.168.1.100:3000
+```
+
+The server must be reachable through the local firewall.
+
+Plain HTTP should only be used for controlled development
+and testing. Use HTTPS for real deployments.
+
 ## Usage
 
-1. **Create a vault**: Launch the app and set a local password for this device.
-2. **Add entries**: Click **+ New entry** to store titles, usernames, and passwords (with built-in generator and copy).
-3. **Enable sync**: Open **Settings → Sync server**, enter the server URL (e.g. `http://127.0.0.1:3000`), and click **Enable sync**.
-4. **Generate recovery shares**: Open **Settings → Recovery shares**, generate your 3 Shamir shares, and store them separately.
-5. **Restore on another device**: On a fresh client, select **Restore from server**, enter the server URL, any 2 shares, and a new local password for that device. (To test a second local client on Linux: `XDG_DATA_HOME="$(mktemp -d)" cargo run --locked -p pwdwallet-desktop`.)
+### Create a Vault
 
-## Tests
+1. Launch the desktop application.
+2. Create a new vault.
+3. Choose a local password.
+4. Add password entries using the entry editor.
+
+### Enable Synchronization
+
+1. Start the synchronization server.
+2. Open the synchronization settings.
+3. Enter the server URL.
+4. Enable synchronization.
+
+The first registered device becomes the vault owner.
+
+### Add Another Device
+
+1. Generate recovery shares on the existing device.
+2. Launch the application on a fresh device.
+3. Select the server recovery option.
+4. Enter the server URL and the required recovery shares.
+5. Choose a local password for the new device.
+6. Open device management on an approved owner device.
+7. Approve the newly registered device.
+8. Wait for synchronization to complete.
+
+### Manage Devices
+
+An owner can use the device management interface to:
+
+- View registered devices.
+- Rename devices.
+- Approve pending devices.
+- Promote members to owners.
+- Demote owners to members.
+- Remove devices.
+- Permanently revoke device identities.
+
+### Resolve a Conflict
+
+1. Open an entry marked as conflicting.
+2. Inspect the available versions.
+3. Select the preferred version.
+4. Confirm the resolution.
+5. Allow synchronization to propagate the resolved version.
+
+## Testing
+
+Run the default workspace tests:
 
 ```sh
 cargo test --locked
 ```
+
+Run all workspace tests, including the desktop package:
+
+```sh
+cargo test --locked --workspace
+```
+
+Check all workspace targets:
+
+```sh
+cargo check --locked --workspace --all-targets
+```
+
+### Automated Test Results
+
+At the device-security and conflict-management implementation
+milestone, all 106 automated tests passed.
+
+| Test category | Passed |
+| --- | ---: |
+| Server unit tests | 62 |
+| Server integration tests | 12 |
+| Vault-core unit tests | 26 |
+| Device identity tests | 3 |
+| Local vault tests | 2 |
+| Recovery tests | 1 |
+| Total | 106 |
+
+The tests cover areas including:
+
+- Device registration and authentication.
+- Challenge replay protection.
+- Owner approval and role management.
+- Device removal and revocation.
+- Synchronization queues and acknowledgements.
+- Recovery and persistent device identities.
+- Encryption and ciphertext tampering.
+- Version vector comparison and validation.
+- Concurrent offline modifications.
+- Manual conflict resolution.
+- Synchronization retries.
+
+### Manual GUI Testing
+
+Conflict management was tested using two isolated desktop
+instances connected to the same local server.
+
+The following eight checks passed:
+
+1. Conflict indicator appears on device A.
+2. Conflict indicator appears on device B.
+3. Conflict resolution dialog opens.
+4. Both conflicting versions are available.
+5. Password visibility toggle works.
+6. The preferred version can be selected.
+7. Both devices converge to the selected version.
+8. Conflict indicators disappear after resolution.
+
+## Distributed Systems Concepts
+
+The project demonstrates several distributed systems concepts:
+
+| Concept | Implementation |
+| --- | --- |
+| Replication | Local vaults and encrypted server replica |
+| Offline availability | Independent local reads and writes |
+| Network partition tolerance | Local operation during server unavailability |
+| Eventual consistency | Synchronization after reconnection and conflict resolution |
+| Causal ordering | Version vectors |
+| Conflict detection | Comparison of concurrent version vectors |
+| Conflict resolution | User-selected version and merged causal history |
+| Reliable delivery | Pending queues, acknowledgements, and retries |
+| Access control | Individual device identities and owner authorization |
+
+The synchronization server is a central coordination point.
+The architecture is not a fully decentralized peer-to-peer system.
+
+## Known Limitations
+
+This project is an academic prototype and has not undergone
+an independent security audit.
+
+Current limitations include:
+
+- The synchronization server supports a single vault.
+- Remote synchronization depends on server availability.
+- The server is a central coordination point and a potential
+  single point of failure.
+- Concurrent modifications may require manual resolution.
+- Revocation cannot erase previously downloaded data.
+- Master key rotation and recovery share renewal are not implemented.
+- If all approved owners are lost, recovery shares alone cannot
+  authorize a new synchronization device.
+- Full compatibility with existing legacy vaults is not guaranteed.
+  Fresh databases are recommended for testing this implementation.
+- The server can observe synchronization metadata, including
+  device identifiers and version vectors.
+- The current implementation assumes authorized devices follow
+  the synchronization protocol.
+- Mobile applications are outside the current project scope.
+- Some unused legacy functions remain and produce compiler warnings.
+
+Do not use this prototype to store sensitive production credentials
+without further security review.
+
