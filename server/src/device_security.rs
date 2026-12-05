@@ -400,3 +400,386 @@ mod tests {
         );
     }
 }
+
+pub(crate) async fn approve(
+    State(db): State<DatabaseConnection>,
+    Json(request): Json<vault_core::protocol::DeviceApprovalRequest>,
+) -> ResultApi<axum::http::StatusCode> {
+    use crate::auth::consume_challenge;
+    use vault_core::protocol::device_approval_message;
+
+    if !request.valid() {
+        return Err(bad_request());
+    }
+
+    let tx = db.begin().await?;
+
+    let (vault_id, _) = crate::database::load_vault(&tx).await?;
+
+    if vault_id != request.vault_id {
+        return Err(unauthorized());
+    }
+
+    // Only approved owners can authorize new devices.
+    let owner = tx
+        .query_one(sql(
+            "SELECT public_key FROM clients
+         WHERE client_id = ?
+         AND status = 'approved'
+         AND role = 'owner'
+         AND public_key IS NOT NULL",
+            [request.client_id.as_str().into()],
+        ))
+        .await?
+        .ok_or_else(unauthorized)?;
+
+    let owner_key: Vec<u8> = owner.try_get("", "public_key")?;
+
+    let message = device_approval_message(
+        &request.vault_id,
+        &request.client_id,
+        &request.target_client_id,
+        &request.target_public_key,
+        &request.nonce,
+    )?;
+
+    verify(&owner_key, &message, &request.signature)?;
+
+    consume_challenge(&tx, &request.nonce).await?;
+
+    // Approve only the exact pending device and key.
+    let result = tx
+        .execute(sql(
+            "UPDATE clients
+         SET status = 'approved',
+             approved_at = unixepoch()
+         WHERE client_id = ?
+         AND public_key = ?
+         AND status = 'pending'
+         AND role = 'member'",
+            [
+                request.target_client_id.as_str().into(),
+                request.target_public_key.to_vec().into(),
+            ],
+        ))
+        .await?;
+
+    if result.rows_affected() != 1 {
+        return Err(conflict(
+            "Target device is not pending or key does not match",
+        ));
+    }
+
+    // Initialize the approved device's synchronization queue.
+    tx.execute(sql(
+        "INSERT OR IGNORE INTO client_queue
+         (client_id, entry_id)
+         SELECT ?, id FROM entries",
+        [request.target_client_id.as_str().into()],
+    ))
+    .await?;
+
+    tx.execute(sql(
+        "UPDATE clients
+         SET last_seen = unixepoch()
+         WHERE client_id = ?",
+        [request.client_id.as_str().into()],
+    ))
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod approval_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    use tempfile::tempdir;
+
+    use vault_core::protocol::{DeviceApprovalRequest, device_approval_message};
+
+    const VAULT: &str = "11111111-1111-4111-8111-111111111111";
+
+    const OWNER: &str = "22222222-2222-4222-8222-222222222222";
+
+    const MEMBER: &str = "33333333-3333-4333-8333-333333333333";
+
+    const OTHER: &str = "44444444-4444-4444-8444-444444444444";
+
+    fn registration(client_id: &str, seed: u8) -> DeviceRegistrationRequest {
+        let account = SigningKey::from_bytes(&[7; 32]);
+        let device = SigningKey::from_bytes(&[seed; 32]);
+
+        let account_public_key = account.verifying_key().to_bytes();
+
+        let device_public_key = device.verifying_key().to_bytes();
+
+        let message =
+            device_registration_message(VAULT, client_id, &account_public_key, &device_public_key)
+                .unwrap();
+
+        DeviceRegistrationRequest {
+            vault_id: VAULT.into(),
+            client_id: client_id.into(),
+            account_public_key,
+            device_public_key,
+            account_signature: account.sign(&message).to_vec(),
+            device_signature: device.sign(&message).to_vec(),
+        }
+    }
+
+    async fn setup() -> (tempfile::TempDir, DatabaseConnection) {
+        let dir = tempdir().unwrap();
+
+        let db = crate::database::open(&dir.path().join("server.sqlite"))
+            .await
+            .unwrap();
+
+        assert!(
+            register(State(db.clone()), Json(registration(OWNER, 10)),)
+                .await
+                .is_ok()
+        );
+
+        assert!(
+            register(State(db.clone()), Json(registration(MEMBER, 11)),)
+                .await
+                .is_ok()
+        );
+
+        (dir, db)
+    }
+
+    async fn approval(
+        db: &DatabaseConnection,
+        requester: &str,
+        requester_seed: u8,
+        target: &str,
+        target_seed: u8,
+    ) -> DeviceApprovalRequest {
+        let challenge = crate::auth::challenge(State(db.clone()))
+            .await
+            .ok()
+            .unwrap()
+            .0;
+
+        let nonce = challenge.nonce;
+
+        let signer = SigningKey::from_bytes(&[requester_seed; 32]);
+
+        let target_public_key = SigningKey::from_bytes(&[target_seed; 32])
+            .verifying_key()
+            .to_bytes();
+
+        let message =
+            device_approval_message(VAULT, requester, target, &target_public_key, &nonce).unwrap();
+
+        DeviceApprovalRequest {
+            vault_id: VAULT.into(),
+            client_id: requester.into(),
+            target_client_id: target.into(),
+            target_public_key,
+            nonce,
+            signature: signer.sign(&message).to_vec(),
+        }
+    }
+
+    async fn status(db: &DatabaseConnection, client_id: &str) -> String {
+        db.query_one(sql(
+            "SELECT status FROM clients WHERE client_id = ?",
+            [client_id.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "status")
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn owner_can_approve_pending_device() {
+        let (_dir, db) = setup().await;
+
+        let request = approval(&db, OWNER, 10, MEMBER, 11).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_ok());
+
+        assert_eq!(status(&db, MEMBER).await, "approved");
+
+        let reply = register(State(db.clone()), Json(registration(MEMBER, 11)))
+            .await
+            .ok()
+            .unwrap()
+            .0;
+
+        assert_eq!(reply.status, DeviceStatus::Approved);
+        assert_eq!(reply.role, DeviceRole::Member);
+    }
+
+    #[tokio::test]
+    async fn pending_device_cannot_approve_other_device() {
+        let (_dir, db) = setup().await;
+
+        assert!(
+            register(State(db.clone()), Json(registration(OTHER, 12)),)
+                .await
+                .is_ok()
+        );
+
+        let request = approval(&db, MEMBER, 11, OTHER, 12).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_err());
+
+        assert_eq!(status(&db, OTHER).await, "pending");
+    }
+
+    #[tokio::test]
+    async fn approved_member_cannot_approve_other_device() {
+        let (_dir, db) = setup().await;
+
+        let request = approval(&db, OWNER, 10, MEMBER, 11).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_ok());
+
+        assert!(
+            register(State(db.clone()), Json(registration(OTHER, 12)),)
+                .await
+                .is_ok()
+        );
+
+        let request = approval(&db, MEMBER, 11, OTHER, 12).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_err());
+
+        assert_eq!(status(&db, OTHER).await, "pending");
+    }
+
+    #[tokio::test]
+    async fn account_key_cannot_approve_device() {
+        let (_dir, db) = setup().await;
+
+        // Seed 7 belongs to the shared account key,
+        // not to the owner's individual device key.
+        let request = approval(&db, OWNER, 7, MEMBER, 11).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_err());
+
+        assert_eq!(status(&db, MEMBER).await, "pending");
+    }
+
+    #[tokio::test]
+    async fn wrong_target_key_is_rejected() {
+        let (_dir, db) = setup().await;
+
+        let request = approval(&db, OWNER, 10, MEMBER, 99).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_err());
+
+        assert_eq!(status(&db, MEMBER).await, "pending");
+    }
+
+    #[tokio::test]
+    async fn revoked_device_cannot_be_approved() {
+        let (_dir, db) = setup().await;
+
+        db.execute(sql(
+            "UPDATE clients SET status = 'revoked',
+             revoked_at = unixepoch()
+             WHERE client_id = ?",
+            [MEMBER.into()],
+        ))
+        .await
+        .unwrap();
+
+        let request = approval(&db, OWNER, 10, MEMBER, 11).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_err());
+
+        assert_eq!(status(&db, MEMBER).await, "revoked");
+    }
+
+    #[tokio::test]
+    async fn approval_challenge_cannot_be_reused() {
+        let (_dir, db) = setup().await;
+
+        assert!(
+            register(State(db.clone()), Json(registration(OTHER, 12)),)
+                .await
+                .is_ok()
+        );
+
+        let first = approval(&db, OWNER, 10, MEMBER, 11).await;
+
+        let nonce = first.nonce;
+
+        assert!(approve(State(db.clone()), Json(first),).await.is_ok());
+
+        let mut second = approval(&db, OWNER, 10, OTHER, 12).await;
+
+        second.nonce = nonce;
+
+        let message =
+            device_approval_message(VAULT, OWNER, OTHER, &second.target_public_key, &nonce)
+                .unwrap();
+
+        second.signature = SigningKey::from_bytes(&[10; 32]).sign(&message).to_vec();
+
+        assert!(approve(State(db.clone()), Json(second),).await.is_err());
+
+        assert_eq!(status(&db, OTHER).await, "pending");
+    }
+
+    #[tokio::test]
+    async fn approval_initializes_sync_queue() {
+        let (_dir, db) = setup().await;
+
+        db.execute(sql(
+            "INSERT INTO entries
+             (id, updated_at, updated_by, format, envelope)
+             VALUES (?, ?, ?, ?, ?)",
+            [
+                OTHER.into(),
+                1i64.into(),
+                OWNER.into(),
+                1i32.into(),
+                vec![42u8; 32].into(),
+            ],
+        ))
+        .await
+        .unwrap();
+
+        let before: i64 = db
+            .query_one(sql(
+                "SELECT count(*) AS c FROM client_queue
+             WHERE client_id = ?",
+                [MEMBER.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get("", "c")
+            .unwrap();
+
+        assert_eq!(before, 0);
+
+        let request = approval(&db, OWNER, 10, MEMBER, 11).await;
+
+        assert!(approve(State(db.clone()), Json(request),).await.is_ok());
+
+        let after: i64 = db
+            .query_one(sql(
+                "SELECT count(*) AS c FROM client_queue
+             WHERE client_id = ?",
+                [MEMBER.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get("", "c")
+            .unwrap();
+
+        assert_eq!(after, 1);
+    }
+}
