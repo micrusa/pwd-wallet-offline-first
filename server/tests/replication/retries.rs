@@ -77,6 +77,9 @@ async fn lost_response_retries_safely_and_preserves_new_local_edit() {
         .recover(&[&shares[0], &shares[1]], "device-b", Some(&server.url()))
         .await
         .unwrap();
+    va.approve_device(vb.current_device_id()).await.unwrap();
+    vb.sync().await.unwrap();
+
     assert_eq!(
         vb.get(&id).await.unwrap().password,
         "edit while request was in flight"

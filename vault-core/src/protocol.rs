@@ -174,6 +174,9 @@ pub struct DeviceInfo {
     pub client_id: String,
     pub device_name: String,
     pub last_seen: Option<i64>,
+    pub public_key: Option<Vec<u8>>,
+    pub status: DeviceStatus,
+    pub role: DeviceRole,
 }
 
 #[derive(Serialize, Deserialize)]

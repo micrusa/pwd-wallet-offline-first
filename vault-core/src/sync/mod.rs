@@ -62,6 +62,13 @@ impl Vault {
         let _gate = self.sync_gate.lock().await;
         if let Some(url) = configured_url(&self.db).await? {
             let remote = Remote::new(&url)?;
+
+            let registration = remote.register(self).await?;
+
+            if registration.status != crate::protocol::DeviceStatus::Approved {
+                return Err(Error::DevicePending);
+            }
+
             let pending = self.load_outbox().await?;
             let reply = remote.sync(self, pending.clone()).await?;
             self.validate_updates(&reply.updates)?;

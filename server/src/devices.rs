@@ -6,45 +6,10 @@ use vault_core::protocol::{
 };
 
 use crate::{
-    auth::{consume_challenge, verify},
-    database::{load_vault, sql},
-    error::{ApiError, ResultApi, bad_request, conflict, unauthorized},
+    auth::authenticate_device,
+    database::sql,
+    error::{ApiError, ResultApi, bad_request},
 };
-
-// Authenticate a device management request.
-async fn authenticate(
-    db: &impl ConnectionTrait,
-    vault_id: &str,
-    client_id: &str,
-    nonce: &[u8; 32],
-    signature: &[u8],
-    message: &[u8],
-) -> ResultApi<()> {
-    let (stored_vault_id, public_key) = load_vault(db).await?;
-
-    if stored_vault_id != vault_id {
-        return Err(conflict("The server contains a different vault"));
-    }
-
-    verify(&public_key, message, signature)?;
-    consume_challenge(db, nonce).await?;
-
-    // Only registered clients can manage devices.
-    let result = db
-        .execute(sql(
-            "UPDATE clients
-             SET last_seen = unixepoch()
-             WHERE client_id = ?",
-            [client_id.into()],
-        ))
-        .await?;
-
-    if result.rows_affected() != 1 {
-        return Err(unauthorized());
-    }
-
-    Ok(())
-}
 
 // Return all registered devices.
 pub(crate) async fn list(
@@ -59,19 +24,20 @@ pub(crate) async fn list(
 
     let message = device_list_message(&request.vault_id, &request.client_id, &request.nonce)?;
 
-    authenticate(
+    authenticate_device(
         &tx,
         &request.vault_id,
         &request.client_id,
         &request.nonce,
         &request.signature,
         &message,
+        false,
     )
     .await?;
 
     let rows = tx
         .query_all(sql(
-            "SELECT client_id, device_name, last_seen
+            "SELECT client_id, device_name, last_seen, public_key, status, role
              FROM clients
              ORDER BY last_seen DESC, client_id ASC",
             [],
@@ -85,6 +51,20 @@ pub(crate) async fn list(
                 client_id: row.try_get("", "client_id")?,
                 device_name: row.try_get("", "device_name")?,
                 last_seen: row.try_get("", "last_seen")?,
+                public_key: row.try_get("", "public_key")?,
+                status: match row.try_get::<String>("", "status")?.as_str() {
+                    "legacy" => vault_core::protocol::DeviceStatus::Legacy,
+                    "pending" => vault_core::protocol::DeviceStatus::Pending,
+                    "approved" => vault_core::protocol::DeviceStatus::Approved,
+                    "removed" => vault_core::protocol::DeviceStatus::Removed,
+                    "revoked" => vault_core::protocol::DeviceStatus::Revoked,
+                    _ => return Err(DbErr::Custom("Invalid device status".into())),
+                },
+                role: match row.try_get::<String>("", "role")?.as_str() {
+                    "owner" => vault_core::protocol::DeviceRole::Owner,
+                    "member" => vault_core::protocol::DeviceRole::Member,
+                    _ => return Err(DbErr::Custom("Invalid device role".into())),
+                },
             })
         })
         .collect::<Result<Vec<_>, DbErr>>()?;
@@ -113,13 +93,14 @@ pub(crate) async fn rename(
         &request.nonce,
     )?;
 
-    authenticate(
+    authenticate_device(
         &tx,
         &request.vault_id,
         &request.client_id,
         &request.nonce,
         &request.signature,
         &message,
+        request.client_id != request.target_client_id,
     )
     .await?;
 
@@ -163,13 +144,14 @@ pub(crate) async fn remove(
         &request.nonce,
     )?;
 
-    authenticate(
+    authenticate_device(
         &tx,
         &request.vault_id,
         &request.client_id,
         &request.nonce,
         &request.signature,
         &message,
+        true,
     )
     .await?;
 

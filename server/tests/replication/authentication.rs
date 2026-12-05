@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use ed25519_dalek::{Signer, SigningKey};
 use tempfile::tempdir;
 use vault_core::protocol::{
-    Challenge, Registration, SyncRequest, registration_message, sync_message,
+    Challenge, DeviceRegistrationRequest, SyncRequest, device_registration_message, sync_message,
 };
 
 use super::support::Server;
@@ -23,12 +23,21 @@ async fn signed_requests_are_required_and_challenges_are_single_use() {
     let vault_id = "49535d04-c9f5-4e30-afe5-ebd5a87b4b5c";
     let client_id = "11111111-1111-4111-8111-111111111111";
 
-    let mut registration = Registration {
+    let account_signer = SigningKey::from_bytes(&[9; 32]);
+    let account_public_key = account_signer.verifying_key().to_bytes();
+
+    let message =
+        device_registration_message(vault_id, client_id, &account_public_key, &public_key).unwrap();
+
+    let mut registration = DeviceRegistrationRequest {
         vault_id: vault_id.into(),
-        public_key,
         client_id: client_id.into(),
-        signature: vec![0; 64],
+        account_public_key,
+        device_public_key: public_key,
+        account_signature: account_signer.sign(&message).to_vec(),
+        device_signature: vec![0; 64],
     };
+
     let register_url = format!("{}/v1/vault", server.url());
     assert_eq!(
         client
@@ -41,9 +50,8 @@ async fn signed_requests_are_required_and_challenges_are_single_use() {
         StatusCode::UNAUTHORIZED
     );
 
-    registration.signature = signer
-        .sign(&registration_message(vault_id, &public_key, client_id).unwrap())
-        .to_vec();
+    registration.device_signature = signer.sign(&message).to_vec();
+
     assert_eq!(
         client
             .post(&register_url)
@@ -52,7 +60,7 @@ async fn signed_requests_are_required_and_challenges_are_single_use() {
             .await
             .unwrap()
             .status(),
-        StatusCode::NO_CONTENT
+        StatusCode::OK
     );
 
     let challenge: Challenge = client

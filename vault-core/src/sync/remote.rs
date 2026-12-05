@@ -6,10 +6,12 @@ use reqwest::{Client, RequestBuilder, Response, StatusCode, Url, redirect::Polic
 use crate::{
     Error, Result, Vault,
     protocol::{
-        AckItem, AckRequest, Challenge, DeviceInfo, DeviceListReply, DeviceListRequest,
-        DeviceRemoveRequest, DeviceRenameRequest, EntryUpdate, Registration, SnapshotReply,
-        SnapshotRequest, SyncReply, SyncRequest, ack_message, device_list_message,
-        device_remove_message, device_rename_message, registration_message, snapshot_message,
+        AckItem, AckRequest, Challenge, DeviceAccessAction, DeviceAccessRequest,
+        DeviceApprovalRequest, DeviceInfo, DeviceListReply, DeviceListRequest,
+        DeviceRegistrationReply, DeviceRegistrationRequest, DeviceRenameRequest, DeviceRoleAction,
+        DeviceRoleRequest, EntryUpdate, SnapshotReply, SnapshotRequest, SyncReply, SyncRequest,
+        ack_message, device_access_message, device_approval_message, device_list_message,
+        device_registration_message, device_rename_message, device_role_message, snapshot_message,
         sync_message,
     },
 };
@@ -71,7 +73,7 @@ impl Remote {
         }
     }
 
-    async fn challenge(&self) -> Result<[u8; 32]> {
+    pub(super) async fn challenge(&self) -> Result<[u8; 32]> {
         let challenge: Challenge = self
             .send(self.client.post(self.endpoint("v1/challenge")))
             .await?
@@ -82,38 +84,49 @@ impl Remote {
         Ok(challenge.nonce)
     }
 
-    pub(super) async fn register(&self, vault: &Vault) -> Result<()> {
-        let public_key = vault.signer.verifying_key().to_bytes();
+    pub(super) async fn register(&self, vault: &Vault) -> Result<DeviceRegistrationReply> {
+        let account_public_key = vault.signer.verifying_key().to_bytes();
+        let device_public_key = vault.device_public_key()?;
 
-        let signature = vault.signer.sign(&registration_message(
+        let message = device_registration_message(
             &vault.header.vault_id,
-            &public_key,
             &vault.client_id,
-        )?);
+            &account_public_key,
+            &device_public_key,
+        )?;
+
+        let device_signer = vault.device_signer.as_ref().ok_or(Error::Crypto)?;
 
         self.send(
             self.client
                 .post(self.endpoint("v1/vault"))
-                .json(&Registration {
+                .json(&DeviceRegistrationRequest {
                     vault_id: vault.header.vault_id.clone(),
-                    public_key,
                     client_id: vault.client_id.clone(),
-                    signature: signature.to_vec(),
+                    account_public_key,
+                    device_public_key,
+                    account_signature: vault.signer.sign(&message).to_vec(),
+                    device_signature: device_signer.sign(&message).to_vec(),
                 }),
         )
-        .await?;
-
-        Ok(())
+        .await?
+        .json()
+        .await
+        .map_err(|_| Error::InvalidSnapshot)
     }
 
     pub(super) async fn snapshot(&self, vault: &Vault) -> Result<SnapshotReply> {
         let nonce = self.challenge().await?;
 
-        let signature = vault.signer.sign(&snapshot_message(
-            &vault.header.vault_id,
-            &vault.client_id,
-            &nonce,
-        )?);
+        let signature = vault
+            .device_signer
+            .as_ref()
+            .ok_or(Error::Crypto)?
+            .sign(&snapshot_message(
+                &vault.header.vault_id,
+                &vault.client_id,
+                &nonce,
+            )?);
 
         self.send(
             self.client
@@ -134,12 +147,16 @@ impl Remote {
     pub(super) async fn sync(&self, vault: &Vault, updates: Vec<EntryUpdate>) -> Result<SyncReply> {
         let nonce = self.challenge().await?;
 
-        let signature = vault.signer.sign(&sync_message(
-            &vault.header.vault_id,
-            &vault.client_id,
-            &nonce,
-            &updates,
-        )?);
+        let signature = vault
+            .device_signer
+            .as_ref()
+            .ok_or(Error::Crypto)?
+            .sign(&sync_message(
+                &vault.header.vault_id,
+                &vault.client_id,
+                &nonce,
+                &updates,
+            )?);
 
         self.send(
             self.client
@@ -161,12 +178,16 @@ impl Remote {
     pub(super) async fn ack(&self, vault: &Vault, acks: Vec<AckItem>) -> Result<()> {
         let nonce = self.challenge().await?;
 
-        let signature = vault.signer.sign(&ack_message(
-            &vault.header.vault_id,
-            &vault.client_id,
-            &nonce,
-            &acks,
-        )?);
+        let signature = vault
+            .device_signer
+            .as_ref()
+            .ok_or(Error::Crypto)?
+            .sign(&ack_message(
+                &vault.header.vault_id,
+                &vault.client_id,
+                &nonce,
+                &acks,
+            )?);
 
         self.send(self.client.post(self.endpoint("v1/ack")).json(&AckRequest {
             client_id: vault.client_id.clone(),
@@ -184,11 +205,16 @@ impl Remote {
     pub(super) async fn list_devices(&self, vault: &Vault) -> Result<Vec<DeviceInfo>> {
         let nonce = self.challenge().await?;
 
-        let signature = vault.signer.sign(&device_list_message(
-            &vault.header.vault_id,
-            &vault.client_id,
-            &nonce,
-        )?);
+        let signature =
+            vault
+                .device_signer
+                .as_ref()
+                .ok_or(Error::Crypto)?
+                .sign(&device_list_message(
+                    &vault.header.vault_id,
+                    &vault.client_id,
+                    &nonce,
+                )?);
 
         let reply: DeviceListReply =
             self.send(self.client.post(self.endpoint("v1/devices/list")).json(
@@ -215,13 +241,18 @@ impl Remote {
     ) -> Result<()> {
         let nonce = self.challenge().await?;
 
-        let signature = vault.signer.sign(&device_rename_message(
-            &vault.header.vault_id,
-            &vault.client_id,
-            target_client_id,
-            device_name,
-            &nonce,
-        )?);
+        let signature =
+            vault
+                .device_signer
+                .as_ref()
+                .ok_or(Error::Crypto)?
+                .sign(&device_rename_message(
+                    &vault.header.vault_id,
+                    &vault.client_id,
+                    target_client_id,
+                    device_name,
+                    &nonce,
+                )?);
 
         self.send(self.client.post(self.endpoint("v1/devices/rename")).json(
             &DeviceRenameRequest {
@@ -242,30 +273,135 @@ impl Remote {
         Ok(())
     }
 
-    pub(super) async fn remove_device(&self, vault: &Vault, target_client_id: &str) -> Result<()> {
+    async fn target_key(&self, vault: &Vault, target: &str) -> Result<[u8; 32]> {
+        self.list_devices(vault)
+            .await?
+            .into_iter()
+            .find(|device| device.client_id == target)
+            .and_then(|device| device.public_key)
+            .and_then(|key| key.try_into().ok())
+            .ok_or(Error::DeviceNotFound)
+    }
+
+    pub(super) async fn remove_device(&self, vault: &Vault, target: &str) -> Result<()> {
+        self.change_access(vault, target, DeviceAccessAction::Remove)
+            .await
+    }
+
+    pub(super) async fn change_access(
+        &self,
+        vault: &Vault,
+        target: &str,
+        action: DeviceAccessAction,
+    ) -> Result<()> {
+        let target_public_key = self.target_key(vault, target).await?;
         let nonce = self.challenge().await?;
 
-        let signature = vault.signer.sign(&device_remove_message(
+        let message = device_access_message(
             &vault.header.vault_id,
             &vault.client_id,
-            target_client_id,
+            target,
+            &target_public_key,
+            action,
             &nonce,
-        )?);
+        )?;
 
-        self.send(self.client.post(self.endpoint("v1/devices/remove")).json(
-            &DeviceRemoveRequest {
+        let signature = vault
+            .device_signer
+            .as_ref()
+            .ok_or(Error::Crypto)?
+            .sign(&message)
+            .to_vec();
+
+        self.send(self.client.post(self.endpoint("v1/devices/access")).json(
+            &DeviceAccessRequest {
                 vault_id: vault.header.vault_id.clone(),
                 client_id: vault.client_id.clone(),
-                target_client_id: target_client_id.to_string(),
+                target_client_id: target.into(),
+                target_public_key,
+                action,
                 nonce,
-                signature: signature.to_vec(),
+                signature,
             },
         ))
-        .await
-        .map_err(|error| match error {
-            Error::VaultNotFound => Error::DeviceNotFound,
-            other => other,
-        })?;
+        .await?;
+
+        Ok(())
+    }
+
+    pub(super) async fn approve_device(&self, vault: &Vault, target: &str) -> Result<()> {
+        let target_public_key = self.target_key(vault, target).await?;
+        let nonce = self.challenge().await?;
+
+        let message = device_approval_message(
+            &vault.header.vault_id,
+            &vault.client_id,
+            target,
+            &target_public_key,
+            &nonce,
+        )?;
+
+        let signature = vault
+            .device_signer
+            .as_ref()
+            .ok_or(Error::Crypto)?
+            .sign(&message)
+            .to_vec();
+
+        self.send(self.client.post(self.endpoint("v1/devices/approve")).json(
+            &DeviceApprovalRequest {
+                vault_id: vault.header.vault_id.clone(),
+                client_id: vault.client_id.clone(),
+                target_client_id: target.into(),
+                target_public_key,
+                nonce,
+                signature,
+            },
+        ))
+        .await?;
+
+        Ok(())
+    }
+
+    pub(super) async fn change_role(
+        &self,
+        vault: &Vault,
+        target: &str,
+        action: DeviceRoleAction,
+    ) -> Result<()> {
+        let target_public_key = self.target_key(vault, target).await?;
+        let nonce = self.challenge().await?;
+
+        let message = device_role_message(
+            &vault.header.vault_id,
+            &vault.client_id,
+            target,
+            &target_public_key,
+            action,
+            &nonce,
+        )?;
+
+        let signature = vault
+            .device_signer
+            .as_ref()
+            .ok_or(Error::Crypto)?
+            .sign(&message)
+            .to_vec();
+
+        self.send(
+            self.client
+                .post(self.endpoint("v1/devices/role"))
+                .json(&DeviceRoleRequest {
+                    vault_id: vault.header.vault_id.clone(),
+                    client_id: vault.client_id.clone(),
+                    target_client_id: target.into(),
+                    target_public_key,
+                    action,
+                    nonce,
+                    signature,
+                }),
+        )
+        .await?;
 
         Ok(())
     }

@@ -2,6 +2,9 @@ use sea_orm::DbErr;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("This device is waiting for owner approval")]
+    DevicePending,
+
     #[error("Configure synchronization before managing devices")]
     SyncNotConfigured,
 

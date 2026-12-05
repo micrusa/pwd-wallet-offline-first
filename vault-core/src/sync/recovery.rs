@@ -5,7 +5,7 @@ use uuid::Uuid;
 use vsss_rs::Gf256;
 use zeroize::Zeroizing;
 
-use super::{Remote, apply_lww, store_url};
+use super::{Remote, store_url};
 use crate::{
     Error, Result, Vault, VaultStore,
     storage::{insert_header, replace_header, sql},
@@ -96,20 +96,25 @@ impl VaultStore {
         let client_id = Uuid::new_v4().to_string();
         let header = wrap_secret(vault_id, password, &secret)?;
         let mut vault = Vault::from_secret(self.db.clone(), header, client_id.clone(), &secret)?;
-        let reply = remote.snapshot(&vault).await.map_err(|error| match error {
-            Error::Authentication | Error::RegistrationConflict => Error::RecoveryMismatch,
-            other => other,
-        })?;
-        vault.validate_updates(&reply.entries)?;
+        // Recovery requires an existing server vault.
+        remote.challenge().await?;
 
         let tx = self.db.begin().await?;
         insert_header(&tx, &vault.header, &client_id, &vault.public_key_bytes()).await?;
         vault.initialize_device_identity(&tx).await?;
         store_url(&tx, &remote.url).await?;
-        for entry in &reply.entries {
-            apply_lww(&tx, entry).await?;
+
+        // Register before committing the new local vault.
+        match remote.register(&vault).await {
+            Ok(_) => {}
+            Err(Error::RegistrationConflict) => {
+                return Err(Error::RecoveryMismatch);
+            }
+            Err(error) => return Err(error),
         }
+
         tx.commit().await?;
+
         Ok(vault)
     }
 }

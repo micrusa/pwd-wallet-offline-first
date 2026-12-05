@@ -240,7 +240,7 @@ async fn apply_update(
             "INSERT OR IGNORE INTO client_queue (client_id, entry_id)
              SELECT client_id, ? FROM clients
              WHERE client_id != ?
-             AND status IN ('approved', 'legacy')",
+             AND status = 'approved'",
             [update.id.as_str().into(), sender_id.into()],
         ))
         .await?;
@@ -833,12 +833,12 @@ mod secure_queue_tests {
     }
 
     #[tokio::test]
-    async fn legacy_queue_is_preserved_during_transition() {
+    async fn legacy_device_receives_no_new_queue_entries() {
         let (_dir, db) = setup().await;
 
         assert!(push(&db, OWNER, 10, vec![update(OWNER, 100)]).await.is_ok());
 
-        assert_eq!(queued(&db, LEGACY).await, 1);
+        assert_eq!(queued(&db, LEGACY).await, 0);
     }
 
     #[tokio::test]
@@ -872,7 +872,7 @@ mod secure_queue_tests {
         );
 
         assert_eq!(queued(&db, MEMBER).await, 0);
-        assert_eq!(queued(&db, LEGACY).await, 1);
+        assert_eq!(queued(&db, LEGACY).await, 0);
     }
 
     #[tokio::test]
@@ -922,6 +922,6 @@ mod secure_queue_tests {
         assert_eq!(queued(&db, MEMBER).await, 1);
         assert_eq!(queued(&db, PENDING).await, 0);
         assert_eq!(queued(&db, REVOKED).await, 0);
-        assert_eq!(queued(&db, LEGACY).await, 1);
+        assert_eq!(queued(&db, LEGACY).await, 0);
     }
 }

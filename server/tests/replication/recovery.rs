@@ -30,8 +30,7 @@ async fn shares_restore_a_fresh_replica_without_needing_old_local_password() {
     let wrong_vault = wrong.create("irrelevant").await.unwrap();
     let wrong_shares = wrong_vault.recovery_shares(2, 3).await.unwrap();
 
-    drop(vault);
-    original.delete_local().await.unwrap();
+    // Keep the owner available to approve the recovered device.
 
     let fresh = VaultStore::open(&temp.path().join("fresh.sqlite"))
         .await
@@ -56,6 +55,14 @@ async fn shares_restore_a_fresh_replica_without_needing_old_local_password() {
         )
         .await
         .unwrap();
+    assert!(matches!(recovered.sync().await, Err(Error::DevicePending)));
+
+    vault
+        .approve_device(recovered.current_device_id())
+        .await
+        .unwrap();
+    recovered.sync().await.unwrap();
+
     assert_eq!(recovered.get(&entry).await.unwrap().password, SECRET);
     assert!(fresh.unlock("brand new local password").await.is_ok());
 

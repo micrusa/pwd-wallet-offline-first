@@ -25,9 +25,17 @@ async fn per_client_queue_and_last_write_wins_converge_offline_edits() {
     let b_path = dir.path().join("b.sqlite");
     let b = VaultStore::open(&b_path).await.unwrap();
     let vb = b
-        .recover(&[&shares[0], &shares[1]], "device-b-local", Some(&server.url()))
+        .recover(
+            &[&shares[0], &shares[1]],
+            "device-b-local",
+            Some(&server.url()),
+        )
         .await
         .unwrap();
+
+    assert!(matches!(vb.sync().await, Err(Error::DevicePending)));
+    va.approve_device(vb.current_device_id()).await.unwrap();
+    vb.sync().await.unwrap();
 
     // Go offline.
     server.stop().await;
@@ -36,9 +44,13 @@ async fn per_client_queue_and_last_write_wins_converge_offline_edits() {
     let only_b = vb.add(&fields("offline entry on B")).await.unwrap();
 
     // A modifies first, B modifies later -> B's modification must prevail (LWW).
-    va.update(&original, &fields("A edit (older)")).await.unwrap();
+    va.update(&original, &fields("A edit (older)"))
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(15)).await;
-    vb.update(&original, &fields("B edit (newer)")).await.unwrap();
+    vb.update(&original, &fields("B edit (newer)"))
+        .await
+        .unwrap();
 
     assert!(matches!(vb.sync().await, Err(Error::Network)));
     drop(vb);
@@ -56,8 +68,14 @@ async fn per_client_queue_and_last_write_wins_converge_offline_edits() {
     // A pulls only_b and B's winning edit.
     va.sync().await.unwrap();
 
-    assert_eq!(vb.get(&only_a).await.unwrap().password, "offline entry on A");
-    assert_eq!(va.get(&only_b).await.unwrap().password, "offline entry on B");
+    assert_eq!(
+        vb.get(&only_a).await.unwrap().password,
+        "offline entry on A"
+    );
+    assert_eq!(
+        va.get(&only_b).await.unwrap().password,
+        "offline entry on B"
+    );
     assert_eq!(va.get(&original).await.unwrap().password, "B edit (newer)");
     assert_eq!(vb.get(&original).await.unwrap().password, "B edit (newer)");
 

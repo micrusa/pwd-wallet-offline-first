@@ -3,9 +3,10 @@ use ed25519_dalek::{Signer, SigningKey};
 use sea_orm::{ConnectionTrait, Database, DbBackend, Statement};
 use tempfile::tempdir;
 use vault_core::protocol::{
-    Challenge, Ciphertext, DeviceListReply, DeviceListRequest, DeviceRemoveRequest,
-    DeviceRenameRequest, EntryUpdate, Registration, SyncRequest, device_list_message,
-    device_remove_message, device_rename_message, registration_message, sync_message,
+    Challenge, Ciphertext, DeviceAccessAction, DeviceAccessRequest, DeviceApprovalRequest,
+    DeviceListReply, DeviceListRequest, DeviceRegistrationRequest, DeviceRenameRequest,
+    DeviceStatus, EntryUpdate, SyncRequest, device_access_message, device_approval_message,
+    device_list_message, device_registration_message, device_rename_message, sync_message,
 };
 
 use super::support::Server;
@@ -30,21 +31,64 @@ async fn challenge(client: &reqwest::Client, server: &Server) -> [u8; 32] {
     reply.nonce
 }
 
-async fn register(client: &reqwest::Client, server: &Server, signer: &SigningKey, client_id: &str) {
-    let public_key = signer.verifying_key().to_bytes();
+fn device_b_signer() -> SigningKey {
+    SigningKey::from_bytes(&[8; 32])
+}
 
-    let registration = Registration {
+async fn register(client: &reqwest::Client, server: &Server, signer: &SigningKey, client_id: &str) {
+    let account = SigningKey::from_bytes(&[9; 32]);
+    let account_public_key = account.verifying_key().to_bytes();
+
+    let device_signer = if client_id == CLIENT_B {
+        device_b_signer()
+    } else {
+        signer.clone()
+    };
+
+    let device_public_key = device_signer.verifying_key().to_bytes();
+
+    let message =
+        device_registration_message(VAULT_ID, client_id, &account_public_key, &device_public_key)
+            .unwrap();
+
+    let registration = DeviceRegistrationRequest {
         vault_id: VAULT_ID.into(),
-        public_key,
         client_id: client_id.into(),
-        signature: signer
-            .sign(&registration_message(VAULT_ID, &public_key, client_id).unwrap())
-            .to_vec(),
+        account_public_key,
+        device_public_key,
+        account_signature: account.sign(&message).to_vec(),
+        device_signature: device_signer.sign(&message).to_vec(),
     };
 
     let response = client
         .post(format!("{}/v1/vault", server.url()))
         .json(&registration)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+async fn approve_b(client: &reqwest::Client, server: &Server, signer: &SigningKey) {
+    let nonce = challenge(client, server).await;
+    let target_public_key = device_b_signer().verifying_key().to_bytes();
+
+    let message =
+        device_approval_message(VAULT_ID, CLIENT_A, CLIENT_B, &target_public_key, &nonce).unwrap();
+
+    let request = DeviceApprovalRequest {
+        vault_id: VAULT_ID.into(),
+        client_id: CLIENT_A.into(),
+        target_client_id: CLIENT_B.into(),
+        target_public_key,
+        nonce,
+        signature: signer.sign(&message).to_vec(),
+    };
+
+    let response = client
+        .post(format!("{}/v1/devices/approve", server.url()))
+        .json(&request)
         .send()
         .await
         .unwrap();
@@ -94,6 +138,7 @@ async fn devices_can_be_listed_renamed_and_removed() {
     // Register two devices.
     register(&client, &server, &signer, CLIENT_A).await;
     register(&client, &server, &signer, CLIENT_B).await;
+    approve_b(&client, &server, &signer).await;
 
     // Both devices must appear in the list.
     let reply = list_devices(&client, &server, &signer).await;
@@ -211,18 +256,32 @@ async fn devices_can_be_listed_renamed_and_removed() {
     // Remove device B.
     let nonce = challenge(&client, &server).await;
 
-    let remove = DeviceRemoveRequest {
+    let target_public_key = device_b_signer().verifying_key().to_bytes();
+
+    let remove = DeviceAccessRequest {
         vault_id: VAULT_ID.into(),
         client_id: CLIENT_A.into(),
         target_client_id: CLIENT_B.into(),
+        target_public_key,
+        action: DeviceAccessAction::Remove,
         nonce,
         signature: signer
-            .sign(&device_remove_message(VAULT_ID, CLIENT_A, CLIENT_B, &nonce).unwrap())
+            .sign(
+                &device_access_message(
+                    VAULT_ID,
+                    CLIENT_A,
+                    CLIENT_B,
+                    &target_public_key,
+                    DeviceAccessAction::Remove,
+                    &nonce,
+                )
+                .unwrap(),
+            )
             .to_vec(),
     };
 
     let response = client
-        .post(format!("{}/v1/devices/remove", server.url()))
+        .post(format!("{}/v1/devices/access", server.url()))
         .json(&remove)
         .send()
         .await
@@ -233,8 +292,13 @@ async fn devices_can_be_listed_renamed_and_removed() {
     // Only device A must remain.
     let reply = list_devices(&client, &server, &signer).await;
 
-    assert_eq!(reply.devices.len(), 1);
-    assert_eq!(reply.devices[0].client_id, CLIENT_A);
+    assert_eq!(reply.devices.len(), 2);
+    assert!(
+        reply
+            .devices
+            .iter()
+            .any(|d| { d.client_id == CLIENT_B && d.status == DeviceStatus::Removed })
+    );
 
     // Device B's pending queue must have been deleted.
     let queued: i64 = db
@@ -277,7 +341,16 @@ async fn devices_can_be_listed_renamed_and_removed() {
 
     let reply = list_devices(&client, &server, &signer).await;
 
-    assert!(reply.devices[0].last_seen.unwrap() > 1);
+    assert!(
+        reply
+            .devices
+            .iter()
+            .find(|d| d.client_id == CLIENT_A)
+            .unwrap()
+            .last_seen
+            .unwrap()
+            > 1
+    );
 
     db.close().await.unwrap();
     server.stop().await;
@@ -300,6 +373,7 @@ async fn device_management_requires_valid_authentication() {
 
     register(&client, &server, &signer, CLIENT_A).await;
     register(&client, &server, &signer, CLIENT_B).await;
+    approve_b(&client, &server, &signer).await;
 
     // An invalid signature must be rejected.
     let nonce = challenge(&client, &server).await;
@@ -360,18 +434,32 @@ async fn device_management_requires_valid_authentication() {
     // A device must not remove itself.
     let nonce = challenge(&client, &server).await;
 
-    let remove = DeviceRemoveRequest {
+    let target_public_key = signer.verifying_key().to_bytes();
+
+    let remove = DeviceAccessRequest {
         vault_id: VAULT_ID.into(),
         client_id: CLIENT_A.into(),
         target_client_id: CLIENT_A.into(),
+        target_public_key,
+        action: DeviceAccessAction::Remove,
         nonce,
         signature: signer
-            .sign(&device_remove_message(VAULT_ID, CLIENT_A, CLIENT_A, &nonce).unwrap())
+            .sign(
+                &device_access_message(
+                    VAULT_ID,
+                    CLIENT_A,
+                    CLIENT_A,
+                    &target_public_key,
+                    DeviceAccessAction::Remove,
+                    &nonce,
+                )
+                .unwrap(),
+            )
             .to_vec(),
     };
 
     let response = client
-        .post(format!("{}/v1/devices/remove", server.url()))
+        .post(format!("{}/v1/devices/access", server.url()))
         .json(&remove)
         .send()
         .await
@@ -406,6 +494,7 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
     // Register devices A and B.
     register(&client, &server, &signer, CLIENT_A).await;
     register(&client, &server, &signer, CLIENT_B).await;
+    approve_b(&client, &server, &signer).await;
 
     // Create an initial entry.
     let updates = vec![EntryUpdate {
@@ -442,18 +531,32 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
     // Remove device B.
     let nonce = challenge(&client, &server).await;
 
-    let remove = DeviceRemoveRequest {
+    let target_public_key = device_b_signer().verifying_key().to_bytes();
+
+    let remove = DeviceAccessRequest {
         vault_id: VAULT_ID.into(),
         client_id: CLIENT_A.into(),
         target_client_id: CLIENT_B.into(),
+        target_public_key,
+        action: DeviceAccessAction::Remove,
         nonce,
         signature: signer
-            .sign(&device_remove_message(VAULT_ID, CLIENT_A, CLIENT_B, &nonce).unwrap())
+            .sign(
+                &device_access_message(
+                    VAULT_ID,
+                    CLIENT_A,
+                    CLIENT_B,
+                    &target_public_key,
+                    DeviceAccessAction::Remove,
+                    &nonce,
+                )
+                .unwrap(),
+            )
             .to_vec(),
     };
 
     let response = client
-        .post(format!("{}/v1/devices/remove", server.url()))
+        .post(format!("{}/v1/devices/access", server.url()))
         .json(&remove)
         .send()
         .await
@@ -462,7 +565,13 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
     let reply = list_devices(&client, &server, &signer).await;
-    assert_eq!(reply.devices.len(), 1);
+    assert_eq!(reply.devices.len(), 2);
+    assert!(
+        reply
+            .devices
+            .iter()
+            .any(|d| { d.client_id == CLIENT_B && d.status == DeviceStatus::Removed })
+    );
 
     // Device A creates a new entry and deletes the old entry
     // while device B is no longer registered.
@@ -505,6 +614,19 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
 
     assert_eq!(response.status(), StatusCode::OK);
 
+    // Device B re-registers and requires owner approval.
+    register(&client, &server, &signer, CLIENT_B).await;
+
+    let devices = list_devices(&client, &server, &signer).await;
+    assert!(
+        devices
+            .devices
+            .iter()
+            .any(|d| { d.client_id == CLIENT_B && d.status == DeviceStatus::Pending })
+    );
+
+    approve_b(&client, &server, &signer).await;
+
     // Device B returns with its own offline update.
     let updates = vec![EntryUpdate {
         id: OFFLINE_ENTRY.into(),
@@ -522,7 +644,7 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
         vault_id: VAULT_ID.into(),
         client_id: CLIENT_B.into(),
         nonce,
-        signature: signer
+        signature: device_b_signer()
             .sign(&sync_message(VAULT_ID, CLIENT_B, &nonce, &updates).unwrap())
             .to_vec(),
         updates,
@@ -670,6 +792,11 @@ async fn vault_client_supports_device_management() {
 
     assert_ne!(id_a, id_b);
 
+    assert!(matches!(vault_b.sync().await, Err(Error::DevicePending)));
+
+    vault_a.approve_device(&id_b).await.unwrap();
+    vault_b.sync().await.unwrap();
+
     // Verify that device B can decrypt the original entry.
     assert_eq!(vault_b.get(&original).await.unwrap().password, SECRET);
 
@@ -724,24 +851,18 @@ async fn vault_client_supports_device_management() {
         Err(Error::CannotRemoveCurrentDevice)
     ));
 
-    // Remove device B.
+    // Remove device B without deleting its identity.
     vault_a.remove_device(&id_b).await.unwrap();
 
     let devices = vault_a.list_devices().await.unwrap();
 
-    assert_eq!(devices.len(), 1);
-    assert_eq!(devices[0].client_id, id_a);
+    assert_eq!(devices.len(), 2);
 
-    // Renaming or removing a missing device must fail.
-    assert!(matches!(
-        vault_a.rename_device(&id_b, "Missing device").await,
-        Err(Error::DeviceNotFound)
-    ));
+    assert!(devices.iter().any(|d| {
+        d.client_id == id_b && d.status == vault_core::protocol::DeviceStatus::Removed
+    }));
 
-    assert!(matches!(
-        vault_a.remove_device(&id_b).await,
-        Err(Error::DeviceNotFound)
-    ));
+    assert!(vault_a.remove_device(&id_b).await.is_err());
 
     // Removing a device must not delete its local vault.
     assert_eq!(vault_b.get(&original).await.unwrap().password, SECRET);
@@ -760,7 +881,10 @@ async fn vault_client_supports_device_management() {
     // Device B creates an offline entry.
     let offline_entry = vault_b.add(&fields("Offline entry from B")).await.unwrap();
 
-    // Device B reconnects and receives the missing updates.
+    // Device B must request approval again.
+    assert!(matches!(vault_b.sync().await, Err(Error::DevicePending)));
+
+    vault_a.approve_device(&id_b).await.unwrap();
     vault_b.sync().await.unwrap();
 
     assert_eq!(
@@ -796,7 +920,7 @@ async fn vault_client_supports_device_management() {
     assert!(
         devices
             .iter()
-            .any(|d| { d.client_id == id_b && d.device_name == "Unknown device" })
+            .any(|d| { d.client_id == id_b && d.device_name == "Desktop PC" })
     );
 
     // All pending server updates must be acknowledged.

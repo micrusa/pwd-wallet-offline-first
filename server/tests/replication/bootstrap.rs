@@ -59,17 +59,29 @@ async fn single_vault_server_rejects_second_vault_and_persists_encrypted_copy() 
         )
         .await
         .unwrap();
+    va.approve_device(vb.current_device_id()).await.unwrap();
+    vb.sync().await.unwrap();
     assert_eq!(vb.get(&entry).await.unwrap().password, SECRET);
-    assert!(b.unlock("different local password on device B").await.is_ok());
+    assert!(
+        b.unlock("different local password on device B")
+            .await
+            .is_ok()
+    );
 
     // Delete local vault and restore again cleanly.
     drop(vb);
     b.delete_local().await.unwrap();
     assert!(!b.exists().await.unwrap());
     let vb2 = b
-        .recover(&[&shares[1], &shares[2]], "third password", Some(&server.url()))
+        .recover(
+            &[&shares[1], &shares[2]],
+            "third password",
+            Some(&server.url()),
+        )
         .await
         .unwrap();
+    va.approve_device(vb2.current_device_id()).await.unwrap();
+    vb2.sync().await.unwrap();
     assert_eq!(vb2.get(&entry).await.unwrap().password, SECRET);
 
     server.stop().await;

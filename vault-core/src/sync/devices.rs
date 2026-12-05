@@ -71,3 +71,41 @@ impl Vault {
         Remote::new(&url)
     }
 }
+
+impl Vault {
+    pub async fn approve_device(&self, target: &str) -> Result<()> {
+        let _gate = self.sync_gate.lock().await;
+        self.check_local_vault(&self.db).await?;
+        self.device_remote()
+            .await?
+            .approve_device(self, target)
+            .await
+    }
+
+    pub async fn revoke_device(&self, target: &str) -> Result<()> {
+        let _gate = self.sync_gate.lock().await;
+        self.check_local_vault(&self.db).await?;
+        self.device_remote()
+            .await?
+            .change_access(self, target, crate::protocol::DeviceAccessAction::Revoke)
+            .await
+    }
+
+    pub async fn promote_device(&self, target: &str) -> Result<()> {
+        let _gate = self.sync_gate.lock().await;
+        self.check_local_vault(&self.db).await?;
+        self.device_remote()
+            .await?
+            .change_role(self, target, crate::protocol::DeviceRoleAction::Promote)
+            .await
+    }
+
+    pub async fn demote_device(&self, target: &str) -> Result<()> {
+        let _gate = self.sync_gate.lock().await;
+        self.check_local_vault(&self.db).await?;
+        self.device_remote()
+            .await?
+            .change_role(self, target, crate::protocol::DeviceRoleAction::Demote)
+            .await
+    }
+}
