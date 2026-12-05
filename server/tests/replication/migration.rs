@@ -124,7 +124,19 @@ async fn legacy_database_is_migrated_without_data_loss() {
         .map(|row| row.try_get("", "name").unwrap())
         .collect();
 
-    assert_eq!(column_names, vec!["client_id", "device_name", "last_seen",]);
+    assert_eq!(
+        column_names,
+        vec![
+            "client_id",
+            "device_name",
+            "last_seen",
+            "public_key",
+            "status",
+            "role",
+            "approved_at",
+            "revoked_at",
+        ]
+    );
 
     // Verify that the original device was preserved.
     let device = db
@@ -147,6 +159,36 @@ async fn legacy_database_is_migrated_without_data_loss() {
     assert_eq!(client_id, CLIENT_ID);
     assert_eq!(device_name, "Unknown device");
     assert_eq!(last_seen, None);
+
+    // Legacy devices must not automatically receive
+    // a trusted individual device identity.
+    let security = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT public_key, status, role,
+                    approved_at, revoked_at
+             FROM clients WHERE client_id = ?",
+            [CLIENT_ID.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+
+    let device_key: Option<Vec<u8>> = security.try_get("", "public_key").unwrap();
+
+    let status: String = security.try_get("", "status").unwrap();
+
+    let role: String = security.try_get("", "role").unwrap();
+
+    let approved_at: Option<i64> = security.try_get("", "approved_at").unwrap();
+
+    let revoked_at: Option<i64> = security.try_get("", "revoked_at").unwrap();
+
+    assert_eq!(device_key, None);
+    assert_eq!(status, "legacy");
+    assert_eq!(role, "member");
+    assert_eq!(approved_at, None);
+    assert_eq!(revoked_at, None);
 
     // Verify that vault metadata was preserved.
     let vault = db

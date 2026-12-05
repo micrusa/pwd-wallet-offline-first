@@ -79,6 +79,55 @@ pub(crate) async fn open(path: &Path) -> Result<DatabaseConnection, DbErr> {
             .await?;
     }
 
+    // Device security migration.
+    let columns = db.query_all(sql("PRAGMA table_info(clients)", [])).await?;
+
+    let mut column_names = Vec::new();
+
+    for column in columns {
+        let name: String = column.try_get("", "name")?;
+        column_names.push(name);
+    }
+
+    for (name, ddl) in [
+        (
+            "public_key",
+            "ALTER TABLE clients ADD COLUMN public_key BLOB
+             CHECK (public_key IS NULL OR length(public_key) = 32)",
+        ),
+        (
+            "status",
+            "ALTER TABLE clients ADD COLUMN status TEXT NOT NULL
+             DEFAULT 'legacy'
+             CHECK (status IN ('legacy', 'pending', 'approved', 'revoked'))",
+        ),
+        (
+            "role",
+            "ALTER TABLE clients ADD COLUMN role TEXT NOT NULL
+             DEFAULT 'member'
+             CHECK (role IN ('owner', 'member'))",
+        ),
+        (
+            "approved_at",
+            "ALTER TABLE clients ADD COLUMN approved_at INTEGER",
+        ),
+        (
+            "revoked_at",
+            "ALTER TABLE clients ADD COLUMN revoked_at INTEGER",
+        ),
+    ] {
+        if !column_names.iter().any(|column| column == name) {
+            db.execute_unprepared(ddl).await?;
+        }
+    }
+
+    db.execute_unprepared(
+        "CREATE UNIQUE INDEX IF NOT EXISTS clients_public_key_unique
+         ON clients(public_key)
+         WHERE public_key IS NOT NULL",
+    )
+    .await?;
+
     Ok(db)
 }
 
