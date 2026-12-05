@@ -2,6 +2,7 @@ mod accounts;
 mod auth;
 mod database;
 mod devices;
+mod device_security;
 mod error;
 mod replication;
 
