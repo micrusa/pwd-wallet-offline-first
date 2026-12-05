@@ -60,6 +60,8 @@ impl EntryUpdate {
     pub fn valid(&self) -> bool {
         Uuid::parse_str(&self.id).is_ok()
             && Uuid::parse_str(&self.updated_by).is_ok()
+            && self.version_vector.valid()
+            && self.version_vector.get(&self.updated_by) > 0
             && self.updated_at > 0
             && self.value.as_ref().is_none_or(Ciphertext::valid)
     }
@@ -114,6 +116,8 @@ impl AckItem {
     pub fn valid(&self) -> bool {
         Uuid::parse_str(&self.id).is_ok()
             && Uuid::parse_str(&self.updated_by).is_ok()
+            && self.version_vector.valid()
+            && self.version_vector.get(&self.updated_by) > 0
             && self.updated_at > 0
     }
 }

@@ -32,6 +32,8 @@ fn main() {
             commands::entries::get_entry,
             commands::entries::save_entry,
             commands::entries::delete_entry,
+            commands::entries::conflict_versions,
+            commands::entries::resolve_conflict,
             commands::sync::enable_sync,
             commands::sync::sync_state,
             commands::sync::sync_now,

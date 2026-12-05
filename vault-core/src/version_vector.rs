@@ -124,3 +124,143 @@ mod tests {
         assert_eq!(resolved.compare(&b), CausalOrder::After);
     }
 }
+
+/// Determines whether an incoming version is obsolete or already known,
+/// and which existing versions it causally supersedes.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MergeDecision {
+    Ignore,
+    Accept { superseded: Vec<usize> },
+}
+
+pub fn merge_decision(incoming: &VersionVector, existing: &[VersionVector]) -> MergeDecision {
+    let mut superseded = Vec::new();
+
+    for (index, current) in existing.iter().enumerate() {
+        match incoming.compare(current) {
+            CausalOrder::Before | CausalOrder::Equal => {
+                return MergeDecision::Ignore;
+            }
+            CausalOrder::After => {
+                superseded.push(index);
+            }
+            CausalOrder::Concurrent => {}
+        }
+    }
+
+    MergeDecision::Accept { superseded }
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    fn vector(a: u64, b: u64) -> VersionVector {
+        let mut v = VersionVector::default();
+
+        if a > 0 {
+            v.0.insert("A".into(), a);
+        }
+
+        if b > 0 {
+            v.0.insert("B".into(), b);
+        }
+
+        v
+    }
+
+    #[test]
+    fn concurrent_versions_are_preserved() {
+        assert_eq!(
+            merge_decision(&vector(1, 1), &[vector(2, 0)]),
+            MergeDecision::Accept { superseded: vec![] }
+        );
+    }
+
+    #[test]
+    fn obsolete_version_is_ignored() {
+        assert_eq!(
+            merge_decision(&vector(1, 0), &[vector(2, 0)]),
+            MergeDecision::Ignore
+        );
+    }
+
+    #[test]
+    fn duplicate_version_is_ignored() {
+        assert_eq!(
+            merge_decision(&vector(2, 1), &[vector(2, 1)]),
+            MergeDecision::Ignore
+        );
+    }
+
+    #[test]
+    fn resolution_supersedes_all_conflicting_versions() {
+        assert_eq!(
+            merge_decision(&vector(3, 1), &[vector(2, 0), vector(1, 1)]),
+            MergeDecision::Accept {
+                superseded: vec![0, 1]
+            }
+        );
+    }
+
+    #[test]
+    fn update_can_supersede_only_one_conflicting_version() {
+        assert_eq!(
+            merge_decision(&vector(3, 0), &[vector(2, 0), vector(1, 1)]),
+            MergeDecision::Accept {
+                superseded: vec![0]
+            }
+        );
+    }
+}
+
+impl VersionVector {
+    pub fn valid(&self) -> bool {
+        !self.0.is_empty()
+            && self.0.iter().all(|(device, counter)| {
+                uuid::Uuid::parse_str(device).is_ok()
+                    && *counter > 0
+                    && *counter <= 9_007_199_254_740_991
+            })
+    }
+}
+
+#[cfg(test)]
+mod validation_tests {
+    use super::*;
+
+    const DEVICE: &str = "11111111-1111-4111-8111-111111111111";
+
+    #[test]
+    fn rejects_empty_vector() {
+        assert!(!VersionVector::default().valid());
+    }
+
+    #[test]
+    fn rejects_invalid_device_id() {
+        let mut vector = VersionVector::default();
+        vector.0.insert("invalid-device".into(), 1);
+        assert!(!vector.valid());
+    }
+
+    #[test]
+    fn rejects_zero_counter() {
+        let mut vector = VersionVector::default();
+        vector.0.insert(DEVICE.into(), 0);
+        assert!(!vector.valid());
+    }
+
+    #[test]
+    fn rejects_excessive_counter() {
+        let mut vector = VersionVector::default();
+        vector.0.insert(DEVICE.into(), u64::MAX);
+        assert!(!vector.valid());
+    }
+
+    #[test]
+    fn accepts_valid_vector() {
+        let mut vector = VersionVector::default();
+        vector.increment(DEVICE);
+        assert!(vector.valid());
+    }
+}

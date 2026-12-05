@@ -2,6 +2,12 @@ use sea_orm::DbErr;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("Version counter exhausted")]
+    VersionCounterExhausted,
+
+    #[error("Resolve the conflicting versions before editing this entry")]
+    ConflictPending,
+
     #[error("This device is waiting for owner approval")]
     DevicePending,
 

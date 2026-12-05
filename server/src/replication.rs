@@ -2,7 +2,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, QueryResult, TransactionTrait};
 use vault_core::protocol::{
     AckRequest, Ciphertext, EntryUpdate, SnapshotReply, SnapshotRequest, SyncReply, SyncRequest,
-    ack_message, lww_wins, snapshot_message, sync_message,
+    ack_message, snapshot_message, sync_message,
 };
 
 use crate::{
@@ -50,10 +50,13 @@ pub(crate) async fn snapshot(
         ))
         .await?;
 
-    let entries = rows
-        .into_iter()
-        .map(entry_from_row)
-        .collect::<Result<Vec<_>, DbErr>>()?;
+    let mut entries = Vec::new();
+
+    for row in rows {
+        let id: String = row.try_get("", "id")?;
+
+        entries.extend(vault_core::conflicts::load_versions(&tx, &id).await?);
+    }
 
     tx.commit().await?;
 
@@ -109,10 +112,13 @@ pub(crate) async fn sync(
         ))
         .await?;
 
-    let updates = rows
-        .into_iter()
-        .map(entry_from_row)
-        .collect::<Result<Vec<_>, DbErr>>()?;
+    let mut updates = Vec::new();
+
+    for row in rows {
+        let id: String = row.try_get("", "id")?;
+
+        updates.extend(vault_core::conflicts::load_versions(&tx, &id).await?);
+    }
 
     tx.commit().await?;
 
@@ -179,81 +185,27 @@ async fn apply_update(
     sender_id: &str,
     update: EntryUpdate,
 ) -> ResultApi<()> {
-    let existing = db
-        .query_one(sql(
-            "SELECT updated_at, updated_by FROM entries WHERE id = ?",
-            [update.id.as_str().into()],
-        ))
-        .await?;
+    let id = update.id.clone();
 
-    let wins = match existing {
-        None => true,
-        Some(row) => {
-            let current_at: i64 = row.try_get("", "updated_at")?;
-            let current_by: String = row.try_get("", "updated_by")?;
+    let changed = vault_core::conflicts::merge_and_store(db, update).await?;
 
-            if current_at == update.updated_at && current_by == update.updated_by {
-                // Idempotent retry of the exact same update.
-                return Ok(());
-            }
-
-            lww_wins(
-                update.updated_at,
-                &update.updated_by,
-                current_at,
-                &current_by,
-            )
-        }
-    };
-
-    if wins {
-        let format = update.value.as_ref().map(|v| v.format);
-        let envelope = update.value.map(|v| v.envelope);
-
-        db.execute(sql(
-            "INSERT INTO entries (id, updated_at, updated_by, format, envelope, version_vector)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET
-               updated_at = excluded.updated_at,
-               updated_by = excluded.updated_by,
-               format = excluded.format,
-               envelope = excluded.envelope,
-               version_vector = excluded.version_vector",
-            [
-                update.id.as_str().into(),
-                update.updated_at.into(),
-                update.updated_by.as_str().into(),
-                format.into(),
-                envelope.into(),
-                serde_json::to_string(&update.version_vector)?.into(),
-            ],
-        ))
-        .await?;
-
-        // Sender already has this winning version.
-        db.execute(sql(
-            "DELETE FROM client_queue WHERE client_id = ? AND entry_id = ?",
-            [sender_id.into(), update.id.as_str().into()],
-        ))
-        .await?;
-
-        // Enqueue for all other registered clients.
+    if changed {
         db.execute(sql(
             "INSERT OR IGNORE INTO client_queue (client_id, entry_id)
              SELECT client_id, ? FROM clients
-             WHERE client_id != ?
-             AND status = 'approved'",
-            [update.id.as_str().into(), sender_id.into()],
-        ))
-        .await?;
-    } else {
-        // Server's version is newer; ensure the sender receives it.
-        db.execute(sql(
-            "INSERT OR IGNORE INTO client_queue (client_id, entry_id) VALUES (?, ?)",
-            [sender_id.into(), update.id.as_str().into()],
+             WHERE status = 'approved'",
+            [id.as_str().into()],
         ))
         .await?;
     }
+
+    // Return the complete current version set to the sender.
+    db.execute(sql(
+        "INSERT OR IGNORE INTO client_queue (client_id, entry_id)
+         VALUES (?, ?)",
+        [sender_id.into(), id.as_str().into()],
+    ))
+    .await?;
 
     Ok(())
 }
@@ -311,10 +263,13 @@ pub(crate) async fn secure_snapshot(
         ))
         .await?;
 
-    let entries = rows
-        .into_iter()
-        .map(entry_from_row)
-        .collect::<Result<Vec<_>, DbErr>>()?;
+    let mut entries = Vec::new();
+
+    for row in rows {
+        let id: String = row.try_get("", "id")?;
+
+        entries.extend(vault_core::conflicts::load_versions(&tx, &id).await?);
+    }
 
     tx.commit().await?;
 
@@ -365,10 +320,13 @@ pub(crate) async fn secure_sync(
         ))
         .await?;
 
-    let updates = rows
-        .into_iter()
-        .map(entry_from_row)
-        .collect::<Result<Vec<_>, DbErr>>()?;
+    let mut updates = Vec::new();
+
+    for row in rows {
+        let id: String = row.try_get("", "id")?;
+
+        updates.extend(vault_core::conflicts::load_versions(&tx, &id).await?);
+    }
 
     tx.commit().await?;
 
@@ -399,26 +357,30 @@ pub(crate) async fn secure_ack(
     )
     .await?;
 
-    for ack in request.acks {
-        // Only remove from queue if the server doesn't have an even newer version.
-        tx.execute(sql(
-            "DELETE FROM client_queue
-             WHERE client_id = ? AND entry_id = ?
-             AND EXISTS (
-                 SELECT 1 FROM entries
-                 WHERE id = ?
-                   AND (updated_at < ? OR (updated_at = ? AND updated_by <= ?))
-             )",
-            [
-                request.client_id.as_str().into(),
-                ack.id.as_str().into(),
-                ack.id.as_str().into(),
-                ack.updated_at.into(),
-                ack.updated_at.into(),
-                ack.updated_by.as_str().into(),
-            ],
-        ))
-        .await?;
+    let ids: std::collections::BTreeSet<&str> =
+        request.acks.iter().map(|ack| ack.id.as_str()).collect();
+
+    for id in ids {
+        let versions = vault_core::conflicts::load_versions(&tx, id).await?;
+
+        let fully_acknowledged = !versions.is_empty()
+            && versions.iter().all(|version| {
+                request.acks.iter().any(|ack| {
+                    ack.id == version.id
+                        && ack.version_vector == version.version_vector
+                        && ack.updated_at == version.updated_at
+                        && ack.updated_by == version.updated_by
+                })
+            });
+
+        if fully_acknowledged {
+            tx.execute(sql(
+                "DELETE FROM client_queue
+                 WHERE client_id = ? AND entry_id = ?",
+                [request.client_id.as_str().into(), id.into()],
+            ))
+            .await?;
+        }
     }
 
     tx.commit().await?;
@@ -682,7 +644,9 @@ mod secure_queue_tests {
 
     fn update(author: &str, timestamp: i64) -> EntryUpdate {
         EntryUpdate {
-            version_vector: Default::default(),
+            version_vector: vault_core::version_vector::VersionVector(
+                std::collections::BTreeMap::from([(author.to_string(), timestamp as u64)]),
+            ),
             id: ENTRY.into(),
             updated_at: timestamp,
             updated_by: author.into(),
@@ -791,7 +755,7 @@ mod secure_queue_tests {
 
         assert!(push(&db, OWNER, 10, vec![entry.clone()]).await.is_ok());
 
-        assert_eq!(queued(&db, OWNER).await, 0);
+        assert_eq!(queued(&db, OWNER).await, 1);
         assert_eq!(queued(&db, MEMBER).await, 1);
 
         let reply = push(&db, MEMBER, 11, vec![]).await.ok().unwrap().0;
@@ -924,10 +888,76 @@ mod secure_queue_tests {
         assert_eq!(reply.entries.len(), 1);
         assert!(reply.entries[0] == original);
 
-        assert_eq!(queued(&db, OWNER).await, 0);
+        assert_eq!(queued(&db, OWNER).await, 1);
         assert_eq!(queued(&db, MEMBER).await, 1);
         assert_eq!(queued(&db, PENDING).await, 0);
         assert_eq!(queued(&db, REVOKED).await, 0);
         assert_eq!(queued(&db, LEGACY).await, 0);
+    }
+
+    #[tokio::test]
+    async fn concurrent_updates_are_preserved() {
+        let (_dir, db) = setup().await;
+
+        let a = update(OWNER, 100);
+        let mut b = update(MEMBER, 200);
+
+        b.value.as_mut().unwrap().envelope = vec![43; 32];
+
+        assert!(push(&db, OWNER, 10, vec![a.clone()]).await.is_ok());
+
+        assert!(push(&db, MEMBER, 11, vec![b.clone()]).await.is_ok());
+
+        let snapshot = snapshot_for(&db, OWNER, 10).await.ok().unwrap().0;
+
+        assert_eq!(snapshot.entries.len(), 2);
+        assert!(snapshot.entries.contains(&a));
+        assert!(snapshot.entries.contains(&b));
+
+        // Acknowledging only one version must not clear the queue.
+        assert!(acknowledge(&db, MEMBER, 11, &a).await.is_ok());
+
+        assert_eq!(queued(&db, MEMBER).await, 1);
+
+        // Both versions must be returned to the client.
+        let reply = push(&db, MEMBER, 11, vec![]).await.ok().unwrap().0;
+
+        assert_eq!(reply.updates.len(), 2);
+        assert!(reply.updates.contains(&a));
+        assert!(reply.updates.contains(&b));
+
+        // Acknowledge the complete version set.
+        let n = nonce(&db).await;
+        let signer = SigningKey::from_bytes(&[11; 32]);
+
+        let acks: Vec<AckItem> = reply
+            .updates
+            .iter()
+            .map(|entry| AckItem {
+                id: entry.id.clone(),
+                updated_at: entry.updated_at,
+                updated_by: entry.updated_by.clone(),
+                version_vector: entry.version_vector.clone(),
+            })
+            .collect();
+
+        let message = ack_message(VAULT, MEMBER, &n, &acks).unwrap();
+
+        let result = secure_ack(
+            State(db.clone()),
+            Json(AckRequest {
+                client_id: MEMBER.into(),
+                nonce: n,
+                acks,
+                signature: signer.sign(&message).to_vec(),
+            }),
+        )
+        .await;
+
+        assert!(result.is_ok());
+        assert_eq!(queued(&db, MEMBER).await, 0);
+
+        // The other device still has pending updates.
+        assert_eq!(queued(&db, OWNER).await, 1);
     }
 }

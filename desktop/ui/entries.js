@@ -46,6 +46,7 @@ function clearEditor() {
 }
 
 export function resetEntries() {
+  closeConflictDialog();
   allRecords = [];
   renderedKey = "";
   search.value = "";
@@ -99,6 +100,13 @@ function renderEntries() {
       titleSpan.textContent = entry.title;
       meta.append(titleSpan);
 
+      if (entry.has_conflict) {
+        const badge = document.createElement("span");
+        badge.className = "pill warn";
+        badge.textContent = "Conflict";
+        meta.append(badge);
+      }
+
       if (entry.username) {
         const userSpan = document.createElement("span");
         userSpan.className = "entry-user";
@@ -110,6 +118,15 @@ function renderEntries() {
       btn.addEventListener(
         "click",
         task(async () => {
+          const versions = await invoke("conflict_versions", {
+            id: entry.id,
+          });
+
+          if (versions.length > 1) {
+            showConflictDialog(entry.id, versions);
+            return;
+          }
+
           const record = await invoke("get_entry", { id: entry.id });
           showEditor(entry.id, record);
         })
@@ -205,4 +222,132 @@ byId("delete").addEventListener("click", task(async () => {
   await invoke("delete_entry", { id: currentId, version: currentVersion });
   scheduleSync();
   await showEntries();
+}));
+
+const conflictDialog = byId("conflict-dialog");
+const conflictOptions = byId("conflict-options");
+const confirmConflict = byId("confirm-conflict");
+
+let conflictState = null;
+
+function closeConflictDialog() {
+  conflictState = null;
+  conflictOptions.replaceChildren();
+
+  if (conflictDialog.open) {
+    conflictDialog.close();
+  }
+}
+
+function showConflictDialog(id, versions) {
+  closeConflictDialog();
+
+  conflictState = {
+    id,
+    expected: versions.map((v) => v.version),
+    selected: null,
+  };
+
+  confirmConflict.disabled = true;
+
+  versions.forEach((version, index) => {
+    const card = document.createElement("div");
+    card.className = "card stack";
+
+    const label = document.createElement("label");
+    label.className = "row";
+
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "conflict-version";
+
+    radio.addEventListener("change", () => {
+      if (!conflictState) return;
+      conflictState.selected = version.version;
+      confirmConflict.disabled = false;
+    });
+
+    const heading = document.createElement("strong");
+    heading.textContent = `Version ${index + 1}`;
+
+    label.append(radio, heading);
+    card.append(label);
+
+    const device = document.createElement("p");
+    device.className = "muted small";
+    device.textContent = `Device: ${version.updated_by}`;
+    device.style.overflowWrap = "anywhere";
+
+    const date = document.createElement("p");
+    date.className = "muted small";
+    date.textContent =
+      new Date(version.updated_at).toLocaleString();
+
+    card.append(device, date);
+
+    if (version.fields) {
+      const title = document.createElement("p");
+      title.textContent = `Title: ${version.fields.title}`;
+
+      const username = document.createElement("p");
+      username.textContent =
+        `Username: ${version.fields.username}`;
+
+      const password = document.createElement("input");
+      password.type = "password";
+      password.value = version.fields.password;
+      password.readOnly = true;
+      password.autocomplete = "off";
+
+      const reveal = document.createElement("button");
+      reveal.type = "button";
+      reveal.className = "btn sm";
+      reveal.textContent = "Show password";
+
+      reveal.addEventListener("click", () => {
+        const visible = password.type === "text";
+        password.type = visible ? "password" : "text";
+        reveal.textContent =
+          visible ? "Show password" : "Hide password";
+      });
+
+      card.append(title, username, password, reveal);
+    } else {
+      const deleted = document.createElement("p");
+      deleted.className = "danger-text";
+      deleted.textContent = "This version deletes the entry.";
+      card.append(deleted);
+    }
+
+    conflictOptions.append(card);
+  });
+
+  conflictDialog.showModal();
+}
+
+byId("cancel-conflict").addEventListener(
+  "click",
+  closeConflictDialog
+);
+
+conflictDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeConflictDialog();
+});
+
+confirmConflict.addEventListener("click", task(async () => {
+  if (!conflictState?.selected) return;
+
+  const state = conflictState;
+
+  await invoke("resolve_conflict", {
+    id: state.id,
+    selected: state.selected,
+    expected: state.expected,
+  });
+
+  closeConflictDialog();
+  scheduleSync();
+  await showEntries();
+  showToast("Conflict resolved.");
 }));

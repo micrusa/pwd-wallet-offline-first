@@ -7,7 +7,7 @@ use vault_core::{Error, VaultStore};
 use super::support::{LOCAL_PASSWORD, SECRET, Server, fields};
 
 #[tokio::test]
-async fn per_client_queue_and_last_write_wins_converge_offline_edits() {
+async fn concurrent_offline_edits_are_preserved_and_resolved() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("server.sqlite");
     let server = Server::start(pwdwallet_server::app(&path).await.unwrap(), None).await;
@@ -43,7 +43,7 @@ async fn per_client_queue_and_last_write_wins_converge_offline_edits() {
     let only_a = va.add(&fields("offline entry on A")).await.unwrap();
     let only_b = vb.add(&fields("offline entry on B")).await.unwrap();
 
-    // A modifies first, B modifies later -> B's modification must prevail (LWW).
+    // Both devices independently modify the same entry.
     va.update(&original, &fields("A edit (older)"))
         .await
         .unwrap();
@@ -63,9 +63,9 @@ async fn per_client_queue_and_last_write_wins_converge_offline_edits() {
 
     // A pushes first; server enqueues A's edits for B.
     va.sync().await.unwrap();
-    // B pushes its newer edit (wins LWW and enqueues for A) and pulls only_a.
+    // B pushes its concurrent edit and receives both versions.
     vb.sync().await.unwrap();
-    // A pulls only_b and B's winning edit.
+    // A receives the concurrent version from B.
     va.sync().await.unwrap();
 
     assert_eq!(
@@ -76,8 +76,59 @@ async fn per_client_queue_and_last_write_wins_converge_offline_edits() {
         va.get(&only_b).await.unwrap().password,
         "offline entry on B"
     );
-    assert_eq!(va.get(&original).await.unwrap().password, "B edit (newer)");
-    assert_eq!(vb.get(&original).await.unwrap().password, "B edit (newer)");
+    let versions_a = va.conflict_versions(&original).await.unwrap();
+    let versions_b = vb.conflict_versions(&original).await.unwrap();
+
+    assert_eq!(versions_a.len(), 2);
+    assert_eq!(versions_b.len(), 2);
+
+    for versions in [&versions_a, &versions_b] {
+        assert!(
+            versions
+                .iter()
+                .any(|v| { v.fields.as_ref().unwrap().password == "A edit (older)" })
+        );
+
+        assert!(
+            versions
+                .iter()
+                .any(|v| { v.fields.as_ref().unwrap().password == "B edit (newer)" })
+        );
+    }
+
+    // Normal editing and deletion must not discard conflicts.
+    assert!(matches!(
+        va.update(&original, &fields("accidental overwrite")).await,
+        Err(Error::ConflictPending)
+    ));
+
+    assert!(matches!(
+        va.delete(&original).await,
+        Err(Error::ConflictPending)
+    ));
+
+    let selected = versions_a
+        .iter()
+        .find(|v| v.fields.as_ref().unwrap().password == "A edit (older)")
+        .unwrap()
+        .version
+        .clone();
+
+    let expected = versions_a.iter().map(|v| v.version.clone()).collect();
+
+    // Deliberately select the older version.
+    va.resolve_conflict(&original, selected, expected)
+        .await
+        .unwrap();
+
+    va.sync().await.unwrap();
+    vb.sync().await.unwrap();
+
+    assert!(va.conflict_versions(&original).await.unwrap().is_empty());
+    assert!(vb.conflict_versions(&original).await.unwrap().is_empty());
+
+    assert_eq!(va.get(&original).await.unwrap().password, "A edit (older)");
+    assert_eq!(vb.get(&original).await.unwrap().password, "A edit (older)");
 
     // Per-client queues should now be empty after acknowledgements.
     let db = Database::connect(format!("sqlite://{}", path.display()))
@@ -96,7 +147,7 @@ async fn per_client_queue_and_last_write_wins_converge_offline_edits() {
     assert_eq!(queued, 0);
     db.close().await.unwrap();
 
-    // Delete on A later than edit on B -> delete prevails.
+    // A causally subsequent deletion propagates to B.
     tokio::time::sleep(Duration::from_millis(15)).await;
     va.delete(&original).await.unwrap();
     va.sync().await.unwrap();

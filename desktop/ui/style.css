@@ -505,3 +505,18 @@ input[readonly] {
     flex-basis: 100%;
   }
 }
+
+#conflict-dialog {
+  width: min(520px, 90vw);
+  max-height: 85vh;
+  overflow-y: auto;
+  margin: auto;
+}
+
+#conflict-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+#conflict-options p {
+  overflow-wrap: anywhere;
+}

@@ -23,6 +23,7 @@ pub struct EntryFields {
 
 #[derive(Serialize)]
 pub struct EntrySummary {
+    pub has_conflict: bool,
     pub id: String,
     pub title: String,
     pub username: String,
@@ -48,6 +49,16 @@ impl Vault {
             let id: String = row.try_get("", "id")?;
             let fields = self.decode(&id, &row)?;
             entries.push(EntrySummary {
+                has_conflict: self
+                    .db
+                    .query_one(sql(
+                        "SELECT entry_id FROM entry_conflicts
+                     WHERE entry_id = ? LIMIT 1",
+                        [id.as_str().into()],
+                    ))
+                    .await?
+                    .is_some(),
+
                 id,
                 title: fields.title.clone(),
                 username: fields.username.clone(),
@@ -91,6 +102,9 @@ impl Vault {
         check_sync_size(&tx, envelope.len()).await?;
         let ts = now_ms();
         let mut vector = VersionVector::default();
+        if vector.get(&self.client_id) >= 9_007_199_254_740_991 {
+            return Err(Error::VersionCounterExhausted);
+        }
         vector.increment(&self.client_id);
         let vector_json = serde_json::to_string(&vector)?;
 
@@ -286,6 +300,18 @@ async fn next_version_vector(
     id: &str,
     device_id: &str,
 ) -> Result<String> {
+    let conflicts = db
+        .query_one(sql(
+            "SELECT entry_id FROM entry_conflicts
+         WHERE entry_id = ? LIMIT 1",
+            [id.into()],
+        ))
+        .await?;
+
+    if conflicts.is_some() {
+        return Err(Error::ConflictPending);
+    }
+
     let row = db
         .query_one(sql(
             "SELECT version_vector FROM entries WHERE id = ?",
@@ -297,7 +323,109 @@ async fn next_version_vector(
     let json: String = row.try_get("", "version_vector")?;
     let mut vector: VersionVector = serde_json::from_str(&json)?;
 
+    if vector.get(device_id) >= 9_007_199_254_740_991 {
+        return Err(Error::VersionCounterExhausted);
+    }
     vector.increment(device_id);
 
     Ok(serde_json::to_string(&vector)?)
+}
+
+#[derive(Serialize)]
+pub struct ConflictVersion {
+    pub version: VersionVector,
+    pub updated_at: i64,
+    pub updated_by: String,
+    pub fields: Option<EntryFields>,
+}
+
+impl Vault {
+    pub async fn conflict_versions(&self, id: &str) -> Result<Vec<ConflictVersion>> {
+        let tx = self.db.begin().await?;
+        self.check_local_vault(&tx).await?;
+
+        let versions = crate::conflicts::load_versions(&tx, id).await?;
+
+        let mut result = Vec::new();
+
+        if versions.len() > 1 {
+            for version in versions {
+                let fields = match version.value {
+                    Some(value) => Some(self.decode_value(id, &value)?),
+                    None => None,
+                };
+
+                result.push(ConflictVersion {
+                    version: version.version_vector,
+                    updated_at: version.updated_at,
+                    updated_by: version.updated_by,
+                    fields,
+                });
+            }
+        }
+
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn resolve_conflict(
+        &self,
+        id: &str,
+        selected: VersionVector,
+        expected: Vec<VersionVector>,
+    ) -> Result<()> {
+        let tx = self.db.begin().await?;
+        self.check_local_vault(&tx).await?;
+
+        let versions = crate::conflicts::load_versions(&tx, id).await?;
+
+        if versions.len() < 2
+            || versions.len() != expected.len()
+            || !versions
+                .iter()
+                .all(|v| expected.contains(&v.version_vector))
+        {
+            return Err(Error::EntryChanged);
+        }
+
+        let chosen = versions
+            .iter()
+            .find(|v| v.version_vector == selected)
+            .ok_or(Error::EntryChanged)?;
+
+        let mut vector = VersionVector::default();
+
+        for version in &versions {
+            vector.merge(&version.version_vector);
+        }
+
+        if vector.get(&self.client_id) >= 9_007_199_254_740_991 {
+            return Err(Error::VersionCounterExhausted);
+        }
+        vector.increment(&self.client_id);
+
+        let updated_at = now_ms().max(
+            versions
+                .iter()
+                .map(|v| v.updated_at)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1),
+        );
+
+        let resolved = crate::protocol::EntryUpdate {
+            id: id.to_string(),
+            updated_at,
+            updated_by: self.client_id.clone(),
+            version_vector: vector,
+            value: chosen.value.clone(),
+        };
+
+        crate::conflicts::store_versions(&tx, &[resolved]).await?;
+
+        queue(&tx, id).await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
 }

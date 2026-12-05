@@ -49,3 +49,31 @@ pub(crate) async fn delete_entry(
         .await
         .map_err(message)
 }
+
+#[tauri::command]
+pub(crate) async fn conflict_versions(
+    wallet: State<'_, Wallet>,
+    id: String,
+) -> CommandResult<Vec<vault_core::ConflictVersion>> {
+    let session = wallet.vault.lock().await;
+
+    unlocked(&session)?
+        .conflict_versions(&id)
+        .await
+        .map_err(message)
+}
+
+#[tauri::command]
+pub(crate) async fn resolve_conflict(
+    wallet: State<'_, Wallet>,
+    id: String,
+    selected: vault_core::version_vector::VersionVector,
+    expected: Vec<vault_core::version_vector::VersionVector>,
+) -> CommandResult<()> {
+    let session = wallet.vault.lock().await;
+
+    unlocked(&session)?
+        .resolve_conflict(&id, selected, expected)
+        .await
+        .map_err(message)
+}

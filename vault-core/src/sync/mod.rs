@@ -81,24 +81,28 @@ impl Vault {
     }
 
     async fn load_outbox(&self) -> Result<Vec<EntryUpdate>> {
-        self.check_local_vault(&self.db).await?;
-        let rows = self
-            .db
-            .query_all(sql(
-                "SELECT e.id, e.updated_at, e.updated_by, e.format, e.envelope, e.version_vector
-                 FROM outbox o JOIN entries e ON e.id = o.entry_id
-                 ORDER BY e.updated_at, e.id",
-                [],
-            ))
+        let tx = self.db.begin().await?;
+        self.check_local_vault(&tx).await?;
+
+        let rows = tx
+            .query_all(sql("SELECT entry_id FROM outbox ORDER BY entry_id", []))
             .await?;
-        let mut updates = Vec::with_capacity(rows.len());
+
+        let mut updates = Vec::new();
+
         for row in rows {
-            let update = update_from_row(&row)?;
-            if !update.valid() {
-                return Err(Error::EntryTooLarge);
+            let id: String = row.try_get("", "entry_id")?;
+
+            for update in crate::conflicts::load_versions(&tx, &id).await? {
+                if !update.valid() {
+                    return Err(Error::InvalidSnapshot);
+                }
+
+                updates.push(update);
             }
-            updates.push(update);
         }
+
+        tx.commit().await?;
         Ok(updates)
     }
 
@@ -122,28 +126,33 @@ impl Vault {
         let tx = self.db.begin().await?;
         self.check_local_vault(&tx).await?;
 
-        // Clear outbox items that were pushed and not modified again while in flight.
-        for item in sent {
-            tx.execute(sql(
-                "DELETE FROM outbox WHERE entry_id = ?
-                 AND EXISTS (
-                     SELECT 1 FROM entries
-                     WHERE id = ? AND updated_at = ? AND updated_by = ?
-                 )",
-                [
-                    item.id.as_str().into(),
-                    item.id.as_str().into(),
-                    item.updated_at.into(),
-                    item.updated_by.as_str().into(),
-                ],
-            ))
-            .await?;
+        // Clear only entries whose complete local state was sent.
+        let ids: std::collections::BTreeSet<&str> =
+            sent.iter().map(|item| item.id.as_str()).collect();
+
+        for id in ids {
+            let current = crate::conflicts::load_versions(&tx, id).await?;
+
+            let sent_versions: Vec<&EntryUpdate> =
+                sent.iter().filter(|item| item.id == id).collect();
+
+            let unchanged = current.len() == sent_versions.len()
+                && current
+                    .iter()
+                    .all(|version| sent_versions.iter().any(|item| *item == version));
+
+            if unchanged {
+                tx.execute(sql("DELETE FROM outbox WHERE entry_id = ?", [id.into()]))
+                    .await?;
+            }
         }
 
-        // Apply queued updates from server using Last-Write-Wins.
+        // Merge every received version without discarding local edits.
         let mut acks = Vec::with_capacity(received.len());
+
         for update in received {
-            apply_lww(&tx, update).await?;
+            crate::conflicts::merge_and_store(&tx, update.clone()).await?;
+
             acks.push(AckItem {
                 version_vector: update.version_vector.clone(),
                 id: update.id.clone(),
