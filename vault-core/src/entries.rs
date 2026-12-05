@@ -11,6 +11,7 @@ use crate::{
     protocol::{Ciphertext, MAX_ENTRY_BYTES},
     storage::sql,
     vault::check_format,
+    version_vector::VersionVector,
 };
 
 #[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -89,15 +90,20 @@ impl Vault {
         self.check_local_vault(&tx).await?;
         check_sync_size(&tx, envelope.len()).await?;
         let ts = now_ms();
+        let mut vector = VersionVector::default();
+        vector.increment(&self.client_id);
+        let vector_json = serde_json::to_string(&vector)?;
+
         tx.execute(sql(
-            "INSERT INTO entries (id, updated_at, updated_by, format, envelope)
-             VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO entries (id, updated_at, updated_by, format, envelope, version_vector)
+             VALUES (?, ?, ?, ?, ?, ?)",
             [
                 id.clone().into(),
                 ts.into(),
                 self.client_id.as_str().into(),
                 crypto::FORMAT.into(),
                 envelope.into(),
+                vector_json.into(),
             ],
         ))
         .await?;
@@ -122,15 +128,17 @@ impl Vault {
         check_sync_size(&tx, envelope.len()).await?;
         check_entry_version(&tx, id, version).await?;
         let ts = next_timestamp(&tx, id).await?;
+        let vector_json = next_version_vector(&tx, id, &self.client_id).await?;
         let result = tx
             .execute(sql(
-                "UPDATE entries SET updated_at = ?, updated_by = ?, format = ?, envelope = ?
+                "UPDATE entries SET updated_at = ?, updated_by = ?, format = ?, envelope = ?, version_vector = ?
                  WHERE id = ? AND envelope IS NOT NULL",
                 [
                     ts.into(),
                     self.client_id.as_str().into(),
                     crypto::FORMAT.into(),
                     envelope.into(),
+                    vector_json.into(),
                     id.into(),
                 ],
             ))
@@ -150,11 +158,17 @@ impl Vault {
         self.check_local_vault(&tx).await?;
         check_entry_version(&tx, id, version).await?;
         let ts = next_timestamp(&tx, id).await?;
+        let vector_json = next_version_vector(&tx, id, &self.client_id).await?;
         let result = tx
             .execute(sql(
-                "UPDATE entries SET updated_at = ?, updated_by = ?, format = NULL, envelope = NULL
+                "UPDATE entries SET updated_at = ?, updated_by = ?, format = NULL, envelope = NULL, version_vector = ?
                  WHERE id = ? AND envelope IS NOT NULL",
-                [ts.into(), self.client_id.as_str().into(), id.into()],
+                [
+                    ts.into(),
+                    self.client_id.as_str().into(),
+                    vector_json.into(),
+                    id.into(),
+                ],
             ))
             .await?;
         require_entry(result)?;
@@ -265,4 +279,25 @@ fn require_entry(result: sea_orm::ExecResult) -> Result<()> {
         return Err(Error::EntryMissing);
     }
     Ok(())
+}
+
+async fn next_version_vector(
+    db: &impl ConnectionTrait,
+    id: &str,
+    device_id: &str,
+) -> Result<String> {
+    let row = db
+        .query_one(sql(
+            "SELECT version_vector FROM entries WHERE id = ?",
+            [id.into()],
+        ))
+        .await?
+        .ok_or(Error::EntryMissing)?;
+
+    let json: String = row.try_get("", "version_vector")?;
+    let mut vector: VersionVector = serde_json::from_str(&json)?;
+
+    vector.increment(device_id);
+
+    Ok(serde_json::to_string(&vector)?)
 }

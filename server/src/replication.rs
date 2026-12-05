@@ -45,7 +45,7 @@ pub(crate) async fn snapshot(
 
     let rows = tx
         .query_all(sql(
-            "SELECT id, updated_at, updated_by, format, envelope FROM entries",
+            "SELECT id, updated_at, updated_by, format, envelope, version_vector FROM entries",
             [],
         ))
         .await?;
@@ -101,7 +101,7 @@ pub(crate) async fn sync(
 
     let rows = tx
         .query_all(sql(
-            "SELECT e.id, e.updated_at, e.updated_by, e.format, e.envelope
+            "SELECT e.id, e.updated_at, e.updated_by, e.format, e.envelope, e.version_vector
              FROM client_queue q JOIN entries e ON e.id = q.entry_id
              WHERE q.client_id = ?
              ORDER BY e.updated_at, e.id",
@@ -211,19 +211,21 @@ async fn apply_update(
         let envelope = update.value.map(|v| v.envelope);
 
         db.execute(sql(
-            "INSERT INTO entries (id, updated_at, updated_by, format, envelope)
-             VALUES (?, ?, ?, ?, ?)
+            "INSERT INTO entries (id, updated_at, updated_by, format, envelope, version_vector)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                updated_at = excluded.updated_at,
                updated_by = excluded.updated_by,
                format = excluded.format,
-               envelope = excluded.envelope",
+               envelope = excluded.envelope,
+               version_vector = excluded.version_vector",
             [
                 update.id.as_str().into(),
                 update.updated_at.into(),
                 update.updated_by.as_str().into(),
                 format.into(),
                 envelope.into(),
+                serde_json::to_string(&update.version_vector)?.into(),
             ],
         ))
         .await?;
@@ -269,6 +271,8 @@ fn entry_from_row(row: QueryResult) -> Result<EntryUpdate, DbErr> {
         .transpose()?;
 
     Ok(EntryUpdate {
+        version_vector: serde_json::from_str(&row.try_get::<String>("", "version_vector")?)
+            .map_err(|error| DbErr::Custom(error.to_string()))?,
         id: row.try_get("", "id")?,
         updated_at: row.try_get("", "updated_at")?,
         updated_by: row.try_get("", "updated_by")?,
@@ -302,7 +306,7 @@ pub(crate) async fn secure_snapshot(
 
     let rows = tx
         .query_all(sql(
-            "SELECT id, updated_at, updated_by, format, envelope FROM entries",
+            "SELECT id, updated_at, updated_by, format, envelope, version_vector FROM entries",
             [],
         ))
         .await?;
@@ -353,7 +357,7 @@ pub(crate) async fn secure_sync(
 
     let rows = tx
         .query_all(sql(
-            "SELECT e.id, e.updated_at, e.updated_by, e.format, e.envelope
+            "SELECT e.id, e.updated_at, e.updated_by, e.format, e.envelope, e.version_vector
              FROM client_queue q JOIN entries e ON e.id = q.entry_id
              WHERE q.client_id = ?
              ORDER BY e.updated_at, e.id",
@@ -678,6 +682,7 @@ mod secure_queue_tests {
 
     fn update(author: &str, timestamp: i64) -> EntryUpdate {
         EntryUpdate {
+            version_vector: Default::default(),
             id: ENTRY.into(),
             updated_at: timestamp,
             updated_by: author.into(),
@@ -744,6 +749,7 @@ mod secure_queue_tests {
         let signer = SigningKey::from_bytes(&[seed; 32]);
 
         let acks = vec![AckItem {
+            version_vector: entry.version_vector.clone(),
             id: entry.id.clone(),
             updated_at: entry.updated_at,
             updated_by: entry.updated_by.clone(),

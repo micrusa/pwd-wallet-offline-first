@@ -50,7 +50,11 @@ async fn offline_recovery_supports_custom_threshold_and_keeps_entries() {
     assert!(store.unlock("old local password").await.is_ok());
 
     let recovered = store
-        .recover(&[&shares[4], &shares[0], &shares[2]], "new local password", None)
+        .recover(
+            &[&shares[4], &shares[0], &shares[2]],
+            "new local password",
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(recovered.get(&id).await.unwrap().password, "stored secret");

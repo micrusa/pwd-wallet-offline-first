@@ -13,3 +13,5 @@ pub use storage::VaultStore;
 #[cfg(feature = "sync")]
 pub use sync::SyncState;
 pub use vault::Vault;
+
+pub mod version_vector;

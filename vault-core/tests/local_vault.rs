@@ -67,7 +67,13 @@ async fn encrypted_entries_survive_restart_and_support_crud() {
 
     for file in std::fs::read_dir(dir.path()).unwrap() {
         let bytes = std::fs::read(file.unwrap().path()).unwrap();
-        for plaintext in [LOCAL_PASSWORD, TITLE, USERNAME, PASSWORD, "replacement password"] {
+        for plaintext in [
+            LOCAL_PASSWORD,
+            TITLE,
+            USERNAME,
+            PASSWORD,
+            "replacement password",
+        ] {
             assert!(
                 !bytes
                     .windows(plaintext.len())

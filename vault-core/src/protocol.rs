@@ -1,3 +1,4 @@
+use crate::version_vector::VersionVector;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -48,6 +49,7 @@ impl Ciphertext {
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct EntryUpdate {
+    pub version_vector: VersionVector,
     pub id: String,
     pub updated_at: i64,
     pub updated_by: String,
@@ -102,6 +104,7 @@ pub struct SyncReply {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct AckItem {
+    pub version_vector: VersionVector,
     pub id: String,
     pub updated_at: i64,
     pub updated_by: String,

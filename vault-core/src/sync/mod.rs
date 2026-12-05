@@ -85,7 +85,7 @@ impl Vault {
         let rows = self
             .db
             .query_all(sql(
-                "SELECT e.id, e.updated_at, e.updated_by, e.format, e.envelope
+                "SELECT e.id, e.updated_at, e.updated_by, e.format, e.envelope, e.version_vector
                  FROM outbox o JOIN entries e ON e.id = o.entry_id
                  ORDER BY e.updated_at, e.id",
                 [],
@@ -145,6 +145,7 @@ impl Vault {
         for update in received {
             apply_lww(&tx, update).await?;
             acks.push(AckItem {
+                version_vector: update.version_vector.clone(),
                 id: update.id.clone(),
                 updated_at: update.updated_at,
                 updated_by: update.updated_by.clone(),
@@ -180,19 +181,21 @@ pub(super) async fn apply_lww(db: &impl ConnectionTrait, update: &EntryUpdate) -
         let format = update.value.as_ref().map(|v| v.format);
         let envelope = update.value.as_ref().map(|v| v.envelope.clone());
         db.execute(sql(
-            "INSERT INTO entries (id, updated_at, updated_by, format, envelope)
-             VALUES (?, ?, ?, ?, ?)
+            "INSERT INTO entries (id, updated_at, updated_by, format, envelope, version_vector)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                updated_at = excluded.updated_at,
                updated_by = excluded.updated_by,
                format = excluded.format,
-               envelope = excluded.envelope",
+               envelope = excluded.envelope,
+               version_vector = excluded.version_vector",
             [
                 update.id.as_str().into(),
                 update.updated_at.into(),
                 update.updated_by.as_str().into(),
                 format.into(),
                 envelope.into(),
+                serde_json::to_string(&update.version_vector)?.into(),
             ],
         ))
         .await?;
@@ -216,6 +219,7 @@ fn update_from_row(row: &QueryResult) -> Result<EntryUpdate> {
         })
         .transpose()?;
     Ok(EntryUpdate {
+        version_vector: serde_json::from_str(&row.try_get::<String>("", "version_vector")?)?,
         id: row.try_get("", "id")?,
         updated_at: row.try_get("", "updated_at")?,
         updated_by: row.try_get("", "updated_by")?,

@@ -214,6 +214,7 @@ async fn devices_can_be_listed_renamed_and_removed() {
 
     // Create a pending update for device B.
     let updates = vec![EntryUpdate {
+        version_vector: Default::default(),
         id: ENTRY_ID.into(),
         updated_at: 1,
         updated_by: CLIENT_A.into(),
@@ -509,6 +510,7 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
 
     // Create an initial entry.
     let updates = vec![EntryUpdate {
+        version_vector: Default::default(),
         id: DELETED_ENTRY.into(),
         updated_at: 1,
         updated_by: CLIENT_A.into(),
@@ -588,6 +590,7 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
     // while device B is no longer registered.
     let updates = vec![
         EntryUpdate {
+            version_vector: Default::default(),
             id: ENTRY_ID.into(),
             updated_at: 2,
             updated_by: CLIENT_A.into(),
@@ -597,6 +600,7 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
             }),
         },
         EntryUpdate {
+            version_vector: Default::default(),
             id: DELETED_ENTRY.into(),
             updated_at: 3,
             updated_by: CLIENT_A.into(),
@@ -640,6 +644,7 @@ async fn removed_device_can_resynchronize_without_missing_updates() {
 
     // Device B returns with its own offline update.
     let updates = vec![EntryUpdate {
+        version_vector: Default::default(),
         id: OFFLINE_ENTRY.into(),
         updated_at: 4,
         updated_by: CLIENT_B.into(),

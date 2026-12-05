@@ -131,6 +131,41 @@ pub(crate) async fn open(path: &Path) -> Result<DatabaseConnection, DbErr> {
 
     migrate_removed_status(&db).await?;
 
+    let tx = db.begin().await?;
+
+    let columns = tx.query_all(sql("PRAGMA table_info(entries)", [])).await?;
+
+    let mut has_version_vector = false;
+
+    for column in columns {
+        let name: String = column.try_get("", "name")?;
+        if name == "version_vector" {
+            has_version_vector = true;
+        }
+    }
+
+    if !has_version_vector {
+        tx.execute_unprepared(
+            "ALTER TABLE entries ADD COLUMN version_vector TEXT NOT NULL DEFAULT '{}'",
+        )
+        .await?;
+    }
+
+    tx.execute_unprepared(
+        "CREATE TABLE IF NOT EXISTS entry_conflicts (
+            entry_id TEXT NOT NULL,
+            version_vector TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            updated_by TEXT NOT NULL,
+            format INTEGER,
+            envelope BLOB,
+            PRIMARY KEY (entry_id, version_vector)
+        )",
+    )
+    .await?;
+
+    tx.commit().await?;
+
     Ok(db)
 }
 
