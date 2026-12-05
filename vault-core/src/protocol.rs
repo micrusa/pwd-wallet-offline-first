@@ -267,3 +267,162 @@ pub fn device_remove_message(
         nonce,
     ))
 }
+
+// --------------------------------------------------
+// Individual device authentication
+// --------------------------------------------------
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceStatus {
+    Legacy,
+    Pending,
+    Approved,
+    Revoked,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceRole {
+    Owner,
+    Member,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DeviceRegistrationRequest {
+    pub vault_id: String,
+    pub client_id: String,
+    pub account_public_key: [u8; 32],
+    pub device_public_key: [u8; 32],
+    pub account_signature: Vec<u8>,
+    pub device_signature: Vec<u8>,
+}
+
+impl DeviceRegistrationRequest {
+    pub fn valid(&self) -> bool {
+        Uuid::parse_str(&self.vault_id).is_ok()
+            && Uuid::parse_str(&self.client_id).is_ok()
+            && self.account_signature.len() == 64
+            && self.device_signature.len() == 64
+            && self.account_public_key != self.device_public_key
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DeviceRegistrationReply {
+    pub status: DeviceStatus,
+    pub role: DeviceRole,
+}
+
+pub fn device_registration_message(
+    vault_id: &str,
+    client_id: &str,
+    account_public_key: &[u8; 32],
+    device_public_key: &[u8; 32],
+) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&(
+        "pwdwallet/v2/device/register",
+        vault_id,
+        client_id,
+        account_public_key,
+        device_public_key,
+    ))
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct DeviceApprovalRequest {
+    pub vault_id: String,
+    pub client_id: String,
+    pub target_client_id: String,
+    pub target_public_key: [u8; 32],
+    pub nonce: [u8; 32],
+    pub signature: Vec<u8>,
+}
+
+impl DeviceApprovalRequest {
+    pub fn valid(&self) -> bool {
+        Uuid::parse_str(&self.vault_id).is_ok()
+            && Uuid::parse_str(&self.client_id).is_ok()
+            && Uuid::parse_str(&self.target_client_id).is_ok()
+            && self.client_id != self.target_client_id
+            && self.signature.len() == 64
+    }
+}
+
+pub fn device_approval_message(
+    vault_id: &str,
+    client_id: &str,
+    target_client_id: &str,
+    target_public_key: &[u8; 32],
+    nonce: &[u8; 32],
+) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&(
+        "pwdwallet/v2/device/approve",
+        vault_id,
+        client_id,
+        target_client_id,
+        target_public_key,
+        nonce,
+    ))
+}
+
+#[cfg(test)]
+mod device_security_protocol_tests {
+    use super::*;
+
+    const VAULT: &str = "11111111-1111-4111-8111-111111111111";
+
+    const OWNER: &str = "22222222-2222-4222-8222-222222222222";
+
+    const MEMBER: &str = "33333333-3333-4333-8333-333333333333";
+
+    #[test]
+    fn registration_binds_device_public_key() {
+        let original = device_registration_message(VAULT, MEMBER, &[1; 32], &[2; 32]).unwrap();
+
+        let modified = device_registration_message(VAULT, MEMBER, &[1; 32], &[3; 32]).unwrap();
+
+        assert_ne!(original, modified);
+    }
+
+    #[test]
+    fn registration_binds_client_id() {
+        let original = device_registration_message(VAULT, MEMBER, &[1; 32], &[2; 32]).unwrap();
+
+        let modified = device_registration_message(VAULT, OWNER, &[1; 32], &[2; 32]).unwrap();
+
+        assert_ne!(original, modified);
+    }
+
+    #[test]
+    fn approval_binds_target_public_key() {
+        let original = device_approval_message(VAULT, OWNER, MEMBER, &[2; 32], &[4; 32]).unwrap();
+
+        let modified = device_approval_message(VAULT, OWNER, MEMBER, &[3; 32], &[4; 32]).unwrap();
+
+        assert_ne!(original, modified);
+    }
+
+    #[test]
+    fn approval_binds_challenge_nonce() {
+        let original = device_approval_message(VAULT, OWNER, MEMBER, &[2; 32], &[4; 32]).unwrap();
+
+        let modified = device_approval_message(VAULT, OWNER, MEMBER, &[2; 32], &[5; 32]).unwrap();
+
+        assert_ne!(original, modified);
+    }
+
+    #[test]
+    fn self_approval_is_invalid() {
+        let request = DeviceApprovalRequest {
+            vault_id: VAULT.into(),
+            client_id: OWNER.into(),
+            target_client_id: OWNER.into(),
+            target_public_key: [2; 32],
+            nonce: [4; 32],
+            signature: vec![0; 64],
+        };
+
+        assert!(!request.valid());
+    }
+}
