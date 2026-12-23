@@ -520,3 +520,198 @@ input[readonly] {
 #conflict-options p {
   overflow-wrap: anywhere;
 }
+
+/* Mobile and iOS support */
+
+@media (max-width: 600px), (pointer: coarse) {
+  body {
+    font-size: 16px;
+  }
+
+  .app {
+    width: 100%;
+    padding: 16px 14px 24px;
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 14px;
+  }
+
+  .topbar-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .brand h1 {
+    font-size: 20px;
+  }
+
+  h2 {
+    font-size: 18px;
+  }
+
+  h3 {
+    font-size: 16px;
+  }
+
+  .card {
+    padding: 16px;
+    min-width: 0;
+  }
+
+  .card.narrow {
+    width: 100%;
+    margin-top: 12px;
+  }
+
+  .muted {
+    font-size: 14px;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  input:not([type="radio"]):not([type="checkbox"]),
+  textarea,
+  select {
+    font-size: 16px;
+    min-height: 44px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  input[type="radio"],
+  input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+
+  .btn,
+  .btn.sm,
+  .tab,
+  .link-btn {
+    min-height: 44px;
+    font-size: 14px;
+    white-space: normal;
+    touch-action: manipulation;
+  }
+
+  .btn.icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .btn.icon-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+  }
+
+  .toolbar .search {
+    flex-basis: 100%;
+  }
+
+  .toolbar #add {
+    width: 100%;
+  }
+
+  .entry-btn {
+    min-height: 64px;
+    padding: 12px;
+  }
+
+  .entry-avatar {
+    width: 38px;
+    height: 38px;
+  }
+
+  .entry-user {
+    font-size: 13px;
+  }
+
+  .device-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .device-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .device-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .device-rename {
+    flex-wrap: wrap;
+  }
+
+  .device-rename input {
+    flex-basis: 100%;
+  }
+
+  .section-head {
+    gap: 10px;
+  }
+
+  .grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .share-row {
+    min-width: 0;
+  }
+
+  .alert,
+  .toast,
+  .muted,
+  .device-meta {
+    overflow-wrap: anywhere;
+  }
+
+  dialog {
+    max-width: calc(100% - 24px);
+    max-height: 85vh;
+    max-height: 85dvh;
+    overflow-y: auto;
+  }
+
+  #conflict-dialog {
+    width: calc(100% - 24px);
+    max-height: 85vh;
+    max-height: 85dvh;
+    padding: 16px;
+  }
+
+  #conflict-dialog .row .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 360px) {
+  .input-group {
+    flex-wrap: wrap;
+  }
+
+  .input-group input {
+    flex-basis: 100%;
+  }
+
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+}

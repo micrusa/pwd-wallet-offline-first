@@ -1,4 +1,4 @@
-use sea_orm::{ConnectionTrait, Database, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use tempfile::tempdir;
 use vault_core::{EntryFields, Error, VaultStore};
 
@@ -99,9 +99,13 @@ async fn vault_rejects_tampered_and_moved_ciphertext() {
     let vault = store.create(LOCAL_PASSWORD).await.unwrap();
     let first = vault.add(&fields(PASSWORD)).await.unwrap();
     let second = vault.add(&fields(PASSWORD)).await.unwrap();
-    let db = Database::connect(format!("sqlite://{}", path.display()))
-        .await
-        .unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(sea_orm::sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap(),
+    );
 
     db.execute(Statement::from_sql_and_values(
         DbBackend::Sqlite,

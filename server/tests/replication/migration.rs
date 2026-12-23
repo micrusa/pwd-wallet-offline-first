@@ -1,4 +1,4 @@
-use sea_orm::{ConnectionTrait, Database, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use tempfile::tempdir;
 
 const CLIENT_ID: &str = "11111111-1111-4111-8111-111111111111";
@@ -12,9 +12,17 @@ async fn legacy_database_is_migrated_without_data_loss() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("legacy.sqlite");
 
-    let url = format!("sqlite://{}?mode=rwc", path.display());
-
-    let db = Database::connect(&url).await.unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap(),
+    );
 
     // Create the original database schema.
     for ddl in [
@@ -108,7 +116,17 @@ async fn legacy_database_is_migrated_without_data_loss() {
 
     drop(app);
 
-    let db = Database::connect(&url).await.unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap(),
+    );
 
     // Verify that both new columns exist.
     let columns = db
@@ -267,7 +285,17 @@ async fn legacy_database_is_migrated_without_data_loss() {
 
     drop(app);
 
-    let db = Database::connect(&url).await.unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap(),
+    );
 
     let device = db
         .query_one(Statement::from_sql_and_values(
@@ -294,9 +322,18 @@ async fn legacy_database_is_migrated_without_data_loss() {
 async fn device_security_migration_preserves_existing_data() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("device-security.sqlite");
-    let url = format!("sqlite://{}?mode=rwc", path.display());
 
-    let db = Database::connect(&url).await.unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap(),
+    );
 
     // Reproduce the previous device security schema.
     for ddl in [
@@ -466,7 +503,17 @@ async fn device_security_migration_preserves_existing_data() {
         drop(app);
     }
 
-    let db = Database::connect(&url).await.unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap(),
+    );
 
     // Verify all existing device metadata.
     for (id, name, key, status, role, approved_at, revoked_at) in &devices {
@@ -618,7 +665,17 @@ async fn device_security_migration_preserves_existing_data() {
     let app = pwdwallet_server::app(&path).await.unwrap();
     drop(app);
 
-    let db = Database::connect(&url).await.unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap(),
+    );
 
     let row = db
         .query_one(Statement::from_sql_and_values(
