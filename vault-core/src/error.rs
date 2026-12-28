@@ -22,6 +22,9 @@ pub enum Error {
 
     #[error("You cannot remove the current device")]
     CannotRemoveCurrentDevice,
+
+    #[error("You cannot demote the current device")]
+    CannotDemoteCurrentDevice,
     #[error("A vault already exists")]
     AlreadyExists,
     #[error("Create a vault first")]

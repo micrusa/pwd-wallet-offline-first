@@ -1,8 +1,8 @@
 use axum::{Json, extract::State, http::StatusCode};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, TransactionTrait};
 use vault_core::protocol::{
-    DeviceInfo, DeviceListReply, DeviceListRequest, DeviceRemoveRequest, DeviceRenameRequest,
-    device_list_message, device_remove_message, device_rename_message,
+    DeviceInfo, DeviceListReply, DeviceListRequest, DeviceRenameRequest, device_list_message,
+    device_rename_message,
 };
 
 use crate::{
@@ -113,54 +113,6 @@ pub(crate) async fn rename(
                 request.device_name.trim().into(),
                 request.target_client_id.as_str().into(),
             ],
-        ))
-        .await?;
-
-    if result.rows_affected() == 0 {
-        tx.commit().await?;
-        return Err(ApiError(StatusCode::NOT_FOUND, "Device not found"));
-    }
-
-    tx.commit().await?;
-
-    Ok(StatusCode::NO_CONTENT)
-}
-
-// Remove a registered device and its pending queue.
-pub(crate) async fn remove(
-    State(db): State<DatabaseConnection>,
-    Json(request): Json<DeviceRemoveRequest>,
-) -> ResultApi<StatusCode> {
-    if !request.valid() {
-        return Err(bad_request());
-    }
-
-    let tx = db.begin().await?;
-
-    let message = device_remove_message(
-        &request.vault_id,
-        &request.client_id,
-        &request.target_client_id,
-        &request.nonce,
-    )?;
-
-    authenticate_device(
-        &tx,
-        &request.vault_id,
-        &request.client_id,
-        &request.nonce,
-        &request.signature,
-        &message,
-        true,
-    )
-    .await?;
-
-    // The foreign key's ON DELETE CASCADE also removes
-    // pending queue entries belonging to this client.
-    let result = tx
-        .execute(sql(
-            "DELETE FROM clients WHERE client_id = ?",
-            [request.target_client_id.as_str().into()],
         ))
         .await?;
 

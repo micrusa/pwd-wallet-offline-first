@@ -3,12 +3,12 @@ mod recovery;
 mod remote;
 
 use reqwest::Url;
-use sea_orm::{ConnectionTrait, QueryResult, TransactionTrait};
+use sea_orm::{ConnectionTrait, TransactionTrait};
 use serde::Serialize;
 
 use crate::{
     Error, Result, Vault,
-    protocol::{AckItem, Ciphertext, EntryUpdate, MAX_ENTRY_BYTES, lww_wins},
+    protocol::{AckItem, EntryUpdate, MAX_ENTRY_BYTES},
     storage::sql,
 };
 use remote::Remote;
@@ -139,7 +139,7 @@ impl Vault {
             let unchanged = current.len() == sent_versions.len()
                 && current
                     .iter()
-                    .all(|version| sent_versions.iter().any(|item| *item == version));
+                    .all(|version| sent_versions.contains(&version));
 
             if unchanged {
                 tx.execute(sql("DELETE FROM outbox WHERE entry_id = ?", [id.into()]))
@@ -151,7 +151,12 @@ impl Vault {
         let mut acks = Vec::with_capacity(received.len());
 
         for update in received {
-            crate::conflicts::merge_and_store(&tx, update.clone()).await?;
+            crate::conflicts::merge_and_store(&tx, update.clone())
+                .await
+                .map_err(|error| match error {
+                    crate::conflicts::MergeError::VersionConflict => Error::InvalidSnapshot,
+                    crate::conflicts::MergeError::Database(err) => Error::Database(err),
+                })?;
 
             acks.push(AckItem {
                 version_vector: update.version_vector.clone(),
@@ -164,76 +169,6 @@ impl Vault {
         tx.commit().await?;
         Ok(acks)
     }
-}
-
-pub(super) async fn apply_lww(db: &impl ConnectionTrait, update: &EntryUpdate) -> Result<()> {
-    let existing = db
-        .query_one(sql(
-            "SELECT updated_at, updated_by FROM entries WHERE id = ?",
-            [update.id.as_str().into()],
-        ))
-        .await?;
-    let should_apply = match existing {
-        None => true,
-        Some(row) => {
-            let current_at: i64 = row.try_get("", "updated_at")?;
-            let current_by: String = row.try_get("", "updated_by")?;
-            lww_wins(
-                update.updated_at,
-                &update.updated_by,
-                current_at,
-                &current_by,
-            )
-        }
-    };
-    if should_apply {
-        let format = update.value.as_ref().map(|v| v.format);
-        let envelope = update.value.as_ref().map(|v| v.envelope.clone());
-        db.execute(sql(
-            "INSERT INTO entries (id, updated_at, updated_by, format, envelope, version_vector)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET
-               updated_at = excluded.updated_at,
-               updated_by = excluded.updated_by,
-               format = excluded.format,
-               envelope = excluded.envelope,
-               version_vector = excluded.version_vector",
-            [
-                update.id.as_str().into(),
-                update.updated_at.into(),
-                update.updated_by.as_str().into(),
-                format.into(),
-                envelope.into(),
-                serde_json::to_string(&update.version_vector)?.into(),
-            ],
-        ))
-        .await?;
-        db.execute(sql(
-            "DELETE FROM outbox WHERE entry_id = ?",
-            [update.id.as_str().into()],
-        ))
-        .await?;
-    }
-    Ok(())
-}
-
-fn update_from_row(row: &QueryResult) -> Result<EntryUpdate> {
-    let envelope: Option<Vec<u8>> = row.try_get("", "envelope")?;
-    let value = envelope
-        .map(|envelope| {
-            Ok::<_, sea_orm::DbErr>(Ciphertext {
-                format: row.try_get("", "format")?,
-                envelope,
-            })
-        })
-        .transpose()?;
-    Ok(EntryUpdate {
-        version_vector: serde_json::from_str(&row.try_get::<String>("", "version_vector")?)?,
-        id: row.try_get("", "id")?,
-        updated_at: row.try_get("", "updated_at")?,
-        updated_by: row.try_get("", "updated_by")?,
-        value,
-    })
 }
 
 async fn check_existing_entry_sizes(db: &impl ConnectionTrait) -> Result<()> {

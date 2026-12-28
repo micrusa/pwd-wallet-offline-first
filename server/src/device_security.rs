@@ -1377,6 +1377,31 @@ mod approval_tests {
     }
 
     #[tokio::test]
+    async fn owner_cannot_demote_itself_even_with_another_owner() {
+        let (_dir, db) = setup().await;
+        approve_member(&db).await;
+
+        let promote = role_request(&db, OWNER, 10, MEMBER, 11, DeviceRoleAction::Promote).await;
+        assert!(
+            change_device_role(State(db.clone()), Json(promote))
+                .await
+                .is_ok()
+        );
+
+        let self_demote = role_request(&db, OWNER, 10, OWNER, 10, DeviceRoleAction::Demote).await;
+        assert_eq!(
+            change_device_role(State(db.clone()), Json(self_demote))
+                .await
+                .err()
+                .unwrap()
+                .0,
+            axum::http::StatusCode::BAD_REQUEST
+        );
+
+        assert_eq!(role(&db, OWNER).await, "owner");
+    }
+
+    #[tokio::test]
     async fn inactive_devices_cannot_be_promoted() {
         let (_dir, db) = setup().await;
 

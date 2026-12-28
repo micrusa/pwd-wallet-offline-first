@@ -66,5 +66,23 @@ async fn shares_restore_a_fresh_replica_without_needing_old_local_password() {
     assert_eq!(recovered.get(&entry).await.unwrap().password, SECRET);
     assert!(fresh.unlock("brand new local password").await.is_ok());
 
+    let stopped_url = server.url();
     server.stop().await;
+
+    // Restoring when the server is unreachable must return a network error
+    // and leave no local vault behind.
+    let unreachable = VaultStore::open(&temp.path().join("unreachable.sqlite"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        unreachable
+            .recover(
+                &[&shares[0], &shares[1]],
+                "offline restore password",
+                Some(&stopped_url),
+            )
+            .await,
+        Err(Error::Network)
+    ));
+    assert!(!unreachable.exists().await.unwrap());
 }
