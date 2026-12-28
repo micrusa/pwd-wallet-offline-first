@@ -461,8 +461,8 @@ impl DeviceRoleRequest {
         Uuid::parse_str(&self.vault_id).is_ok()
             && Uuid::parse_str(&self.client_id).is_ok()
             && Uuid::parse_str(&self.target_client_id).is_ok()
+            && self.client_id != self.target_client_id
             && self.signature.len() == 64
-            && (self.client_id != self.target_client_id || self.action == DeviceRoleAction::Demote)
     }
 }
 

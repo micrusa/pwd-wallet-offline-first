@@ -101,6 +101,9 @@ impl Vault {
     }
 
     pub async fn demote_device(&self, target: &str) -> Result<()> {
+        if target == self.client_id.as_str() {
+            return Err(Error::CannotDemoteCurrentDevice);
+        }
         let _gate = self.sync_gate.lock().await;
         self.check_local_vault(&self.db).await?;
         self.device_remote()
