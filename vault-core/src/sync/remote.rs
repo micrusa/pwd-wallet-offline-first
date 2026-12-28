@@ -9,10 +9,9 @@ use crate::{
         AckItem, AckRequest, Challenge, DeviceAccessAction, DeviceAccessRequest,
         DeviceApprovalRequest, DeviceInfo, DeviceListReply, DeviceListRequest,
         DeviceRegistrationReply, DeviceRegistrationRequest, DeviceRenameRequest, DeviceRoleAction,
-        DeviceRoleRequest, EntryUpdate, SnapshotReply, SnapshotRequest, SyncReply, SyncRequest,
-        ack_message, device_access_message, device_approval_message, device_list_message,
-        device_registration_message, device_rename_message, device_role_message, snapshot_message,
-        sync_message,
+        DeviceRoleRequest, EntryUpdate, SyncReply, SyncRequest, ack_message, device_access_message,
+        device_approval_message, device_list_message, device_registration_message,
+        device_rename_message, device_role_message, sync_message,
     },
 };
 
@@ -125,35 +124,6 @@ impl Remote {
                     allow_create,
                     account_signature: vault.signer.sign(&message).to_vec(),
                     device_signature: device_signer.sign(&message).to_vec(),
-                }),
-        )
-        .await?
-        .json()
-        .await
-        .map_err(|_| Error::InvalidSnapshot)
-    }
-
-    pub(super) async fn snapshot(&self, vault: &Vault) -> Result<SnapshotReply> {
-        let nonce = self.challenge().await?;
-
-        let signature = vault
-            .device_signer
-            .as_ref()
-            .ok_or(Error::Crypto)?
-            .sign(&snapshot_message(
-                &vault.header.vault_id,
-                &vault.client_id,
-                &nonce,
-            )?);
-
-        self.send(
-            self.client
-                .post(self.endpoint("v1/snapshot"))
-                .json(&SnapshotRequest {
-                    vault_id: vault.header.vault_id.clone(),
-                    client_id: vault.client_id.clone(),
-                    nonce,
-                    signature: signature.to_vec(),
                 }),
         )
         .await?

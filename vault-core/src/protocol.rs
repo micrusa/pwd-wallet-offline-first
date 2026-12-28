@@ -21,20 +21,6 @@ impl Header {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-pub struct Registration {
-    pub vault_id: String,
-    pub public_key: [u8; 32],
-    pub client_id: String,
-    pub signature: Vec<u8>,
-}
-
-impl Registration {
-    pub fn valid(&self) -> bool {
-        Uuid::parse_str(&self.vault_id).is_ok() && Uuid::parse_str(&self.client_id).is_ok()
-    }
-}
-
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Ciphertext {
     pub format: i32,
@@ -65,11 +51,6 @@ impl EntryUpdate {
             && self.updated_at > 0
             && self.value.as_ref().is_none_or(Ciphertext::valid)
     }
-}
-
-/// Last-Write-Wins comparator with deterministic client_id tie-breaker.
-pub fn lww_wins(incoming_at: i64, incoming_by: &str, current_at: i64, current_by: &str) -> bool {
-    incoming_at > current_at || (incoming_at == current_at && incoming_by > current_by)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -128,14 +109,6 @@ pub struct AckRequest {
     pub nonce: [u8; 32],
     pub acks: Vec<AckItem>,
     pub signature: Vec<u8>,
-}
-
-pub fn registration_message(
-    vault_id: &str,
-    public_key: &[u8; 32],
-    client_id: &str,
-) -> serde_json::Result<Vec<u8>> {
-    serde_json::to_vec(&("pwdwallet/v1/register", vault_id, public_key, client_id))
 }
 
 pub fn snapshot_message(
@@ -220,24 +193,6 @@ impl DeviceRenameRequest {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-pub struct DeviceRemoveRequest {
-    pub vault_id: String,
-    pub client_id: String,
-    pub target_client_id: String,
-    pub nonce: [u8; 32],
-    pub signature: Vec<u8>,
-}
-
-impl DeviceRemoveRequest {
-    pub fn valid(&self) -> bool {
-        Uuid::parse_str(&self.vault_id).is_ok()
-            && Uuid::parse_str(&self.client_id).is_ok()
-            && Uuid::parse_str(&self.target_client_id).is_ok()
-            && self.client_id != self.target_client_id
-    }
-}
-
 pub fn device_list_message(
     vault_id: &str,
     client_id: &str,
@@ -259,21 +214,6 @@ pub fn device_rename_message(
         client_id,
         target_client_id,
         device_name,
-        nonce,
-    ))
-}
-
-pub fn device_remove_message(
-    vault_id: &str,
-    client_id: &str,
-    target_client_id: &str,
-    nonce: &[u8; 32],
-) -> serde_json::Result<Vec<u8>> {
-    serde_json::to_vec(&(
-        "pwdwallet/v1/devices/remove",
-        vault_id,
-        client_id,
-        target_client_id,
         nonce,
     ))
 }

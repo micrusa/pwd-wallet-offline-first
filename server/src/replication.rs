@@ -1,184 +1,15 @@
 use axum::{Json, extract::State, http::StatusCode};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, QueryResult, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait};
 use vault_core::protocol::{
-    AckRequest, Ciphertext, EntryUpdate, SnapshotReply, SnapshotRequest, SyncReply, SyncRequest,
-    ack_message, snapshot_message, sync_message,
+    AckRequest, EntryUpdate, SnapshotReply, SnapshotRequest, SyncReply, SyncRequest, ack_message,
+    snapshot_message, sync_message,
 };
 
 use crate::{
-    accounts::register_client,
-    auth::{authenticate_device, consume_challenge, verify},
+    auth::authenticate_device,
     database::{load_vault, sql},
-    error::{ResultApi, bad_request, conflict},
+    error::{ResultApi, bad_request},
 };
-
-pub(crate) async fn snapshot(
-    State(db): State<DatabaseConnection>,
-    Json(request): Json<SnapshotRequest>,
-) -> ResultApi<Json<SnapshotReply>> {
-    if request.client_id.is_empty() || request.vault_id.is_empty() {
-        return Err(bad_request());
-    }
-
-    let tx = db.begin().await?;
-    let (vault_id, public_key) = load_vault(&tx).await?;
-
-    if request.vault_id != vault_id {
-        return Err(conflict("The server contains a different vault"));
-    }
-
-    verify(
-        &public_key,
-        &snapshot_message(&vault_id, &request.client_id, &request.nonce)?,
-        &request.signature,
-    )?;
-
-    consume_challenge(&tx, &request.nonce).await?;
-
-    register_client(&tx, &request.client_id).await?;
-
-    tx.execute(sql(
-        "DELETE FROM client_queue WHERE client_id = ?",
-        [request.client_id.as_str().into()],
-    ))
-    .await?;
-
-    let rows = tx
-        .query_all(sql(
-            "SELECT id, updated_at, updated_by, format, envelope, version_vector FROM entries",
-            [],
-        ))
-        .await?;
-
-    let mut entries = Vec::new();
-
-    for row in rows {
-        let id: String = row.try_get("", "id")?;
-
-        entries.extend(vault_core::conflicts::load_versions(&tx, &id).await?);
-    }
-
-    tx.commit().await?;
-
-    Ok(Json(SnapshotReply { entries }))
-}
-
-pub(crate) async fn sync(
-    State(db): State<DatabaseConnection>,
-    Json(request): Json<SyncRequest>,
-) -> ResultApi<Json<SyncReply>> {
-    if request.client_id.is_empty()
-        || request.vault_id.is_empty()
-        || request.updates.iter().any(|u| !u.valid())
-    {
-        return Err(bad_request());
-    }
-
-    let tx = db.begin().await?;
-    let (vault_id, public_key) = load_vault(&tx).await?;
-
-    if request.vault_id != vault_id {
-        return Err(conflict("The server contains a different vault"));
-    }
-
-    verify(
-        &public_key,
-        &sync_message(
-            &vault_id,
-            &request.client_id,
-            &request.nonce,
-            &request.updates,
-        )?,
-        &request.signature,
-    )?;
-
-    consume_challenge(&tx, &request.nonce).await?;
-
-    // New or previously removed clients receive the full current state.
-    // Existing clients retain their pending queues.
-    register_client(&tx, &request.client_id).await?;
-
-    for update in request.updates {
-        apply_update(&tx, &request.client_id, update).await?;
-    }
-
-    let rows = tx
-        .query_all(sql(
-            "SELECT e.id, e.updated_at, e.updated_by, e.format, e.envelope, e.version_vector
-             FROM client_queue q JOIN entries e ON e.id = q.entry_id
-             WHERE q.client_id = ?
-             ORDER BY e.updated_at, e.id",
-            [request.client_id.as_str().into()],
-        ))
-        .await?;
-
-    let mut updates = Vec::new();
-
-    for row in rows {
-        let id: String = row.try_get("", "id")?;
-
-        updates.extend(vault_core::conflicts::load_versions(&tx, &id).await?);
-    }
-
-    tx.commit().await?;
-
-    Ok(Json(SyncReply { updates }))
-}
-
-pub(crate) async fn ack(
-    State(db): State<DatabaseConnection>,
-    Json(request): Json<AckRequest>,
-) -> ResultApi<StatusCode> {
-    if request.client_id.is_empty() || request.acks.iter().any(|a| !a.valid()) {
-        return Err(bad_request());
-    }
-
-    let tx = db.begin().await?;
-    let (vault_id, public_key) = load_vault(&tx).await?;
-
-    verify(
-        &public_key,
-        &ack_message(&vault_id, &request.client_id, &request.nonce, &request.acks)?,
-        &request.signature,
-    )?;
-
-    consume_challenge(&tx, &request.nonce).await?;
-
-    // Update the last seen timestamp of the acknowledging client.
-    tx.execute(sql(
-        "UPDATE clients
-         SET last_seen = unixepoch()
-         WHERE client_id = ?",
-        [request.client_id.as_str().into()],
-    ))
-    .await?;
-
-    for ack in request.acks {
-        // Only remove from queue if the server doesn't have an even newer version.
-        tx.execute(sql(
-            "DELETE FROM client_queue
-             WHERE client_id = ? AND entry_id = ?
-             AND EXISTS (
-                 SELECT 1 FROM entries
-                 WHERE id = ?
-                   AND (updated_at < ? OR (updated_at = ? AND updated_by <= ?))
-             )",
-            [
-                request.client_id.as_str().into(),
-                ack.id.as_str().into(),
-                ack.id.as_str().into(),
-                ack.updated_at.into(),
-                ack.updated_at.into(),
-                ack.updated_by.as_str().into(),
-            ],
-        ))
-        .await?;
-    }
-
-    tx.commit().await?;
-
-    Ok(StatusCode::NO_CONTENT)
-}
 
 async fn apply_update(
     db: &impl ConnectionTrait,
@@ -208,28 +39,6 @@ async fn apply_update(
     .await?;
 
     Ok(())
-}
-
-fn entry_from_row(row: QueryResult) -> Result<EntryUpdate, DbErr> {
-    let envelope: Option<Vec<u8>> = row.try_get("", "envelope")?;
-
-    let value = envelope
-        .map(|envelope| {
-            Ok::<_, DbErr>(Ciphertext {
-                format: row.try_get("", "format")?,
-                envelope,
-            })
-        })
-        .transpose()?;
-
-    Ok(EntryUpdate {
-        version_vector: serde_json::from_str(&row.try_get::<String>("", "version_vector")?)
-            .map_err(|error| DbErr::Custom(error.to_string()))?,
-        id: row.try_get("", "id")?,
-        updated_at: row.try_get("", "updated_at")?,
-        updated_by: row.try_get("", "updated_by")?,
-        value,
-    })
 }
 
 // Individual device authentication.
@@ -571,7 +380,7 @@ mod secure_replication_tests {
 mod secure_queue_tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
-    use vault_core::protocol::AckItem;
+    use vault_core::protocol::{AckItem, Ciphertext};
 
     const VAULT: &str = "11111111-1111-4111-8111-111111111111";
     const OWNER: &str = "22222222-2222-4222-8222-222222222222";
