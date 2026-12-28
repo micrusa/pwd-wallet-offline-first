@@ -172,14 +172,20 @@
       </form>
     </section>
 
-    <!-- Settings (Sync + Shamir recovery shares) -->
+    <!-- Settings (Server, Devices, Recovery) -->
     <section id="settings-view" class="stack-lg" hidden>
       <div class="section-head">
         <h2>Settings</h2>
         <button id="close-settings" class="btn ghost sm" type="button">Back</button>
       </div>
 
-      <div class="card stack">
+      <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button id="settings-tab-server" class="settings-tab active" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-server">Server</button>
+        <button id="settings-tab-devices" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-devices">Devices</button>
+        <button id="settings-tab-recovery" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-recovery">Recovery</button>
+      </div>
+
+      <div id="settings-panel-server" class="card stack" role="tabpanel" aria-labelledby="settings-tab-server">
         <h3>Sync server</h3>
         <form id="enable-sync" class="stack">
           <p class="muted">Connect a single-vault sync server to replicate encrypted updates across devices.</p>
@@ -198,8 +204,7 @@
         </div>
       </div>
 
-
-      <div class="card stack" id="device-management">
+      <div id="settings-panel-devices" class="card stack" role="tabpanel" aria-labelledby="settings-tab-devices" hidden>
         <div class="row space-between">
           <h3>Registered devices</h3>
           <button
@@ -231,7 +236,7 @@
         </p>
       </div>
 
-      <div class="card stack">
+      <div id="settings-panel-recovery" class="card stack" role="tabpanel" aria-labelledby="settings-tab-recovery" hidden>
         <h3>Recovery shares (Shamir)</h3>
         <p class="muted">Split your master key into recovery shares and store them separately. Any required number of shares can restore this vault on a new device or reset a forgotten local password.</p>
         <div class="grid-2">
