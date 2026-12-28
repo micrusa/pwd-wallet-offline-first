@@ -5,6 +5,14 @@ use crate::{
     version_vector::{CausalOrder, MergeDecision, merge_decision},
 };
 
+#[derive(Debug, thiserror::Error)]
+pub enum MergeError {
+    #[error("Different contents for identical version vector")]
+    VersionConflict,
+    #[error(transparent)]
+    Database(#[from] DbErr),
+}
+
 pub async fn load_versions(db: &impl ConnectionTrait, id: &str) -> Result<Vec<EntryUpdate>, DbErr> {
     let rows = db
         .query_all(Statement::from_sql_and_values(
@@ -51,13 +59,11 @@ pub async fn load_versions(db: &impl ConnectionTrait, id: &str) -> Result<Vec<En
 pub fn merge_versions(
     mut existing: Vec<EntryUpdate>,
     incoming: EntryUpdate,
-) -> Result<Option<Vec<EntryUpdate>>, DbErr> {
+) -> Result<Option<Vec<EntryUpdate>>, MergeError> {
     for current in &existing {
         if incoming.version_vector.compare(&current.version_vector) == CausalOrder::Equal {
             if current != &incoming {
-                return Err(DbErr::Custom(
-                    "Different contents for identical version vector".into(),
-                ));
+                return Err(MergeError::VersionConflict);
             }
 
             return Ok(None);
@@ -174,7 +180,7 @@ pub async fn store_versions(
 pub async fn merge_and_store(
     db: &impl ConnectionTrait,
     incoming: EntryUpdate,
-) -> Result<bool, DbErr> {
+) -> Result<bool, MergeError> {
     let existing = load_versions(db, &incoming.id).await?;
 
     match merge_versions(existing, incoming)? {

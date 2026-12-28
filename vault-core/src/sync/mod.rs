@@ -151,7 +151,12 @@ impl Vault {
         let mut acks = Vec::with_capacity(received.len());
 
         for update in received {
-            crate::conflicts::merge_and_store(&tx, update.clone()).await?;
+            crate::conflicts::merge_and_store(&tx, update.clone())
+                .await
+                .map_err(|error| match error {
+                    crate::conflicts::MergeError::VersionConflict => Error::InvalidSnapshot,
+                    crate::conflicts::MergeError::Database(err) => Error::Database(err),
+                })?;
 
             acks.push(AckItem {
                 version_vector: update.version_vector.clone(),

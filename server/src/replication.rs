@@ -8,7 +8,7 @@ use vault_core::protocol::{
 use crate::{
     auth::authenticate_device,
     database::{load_vault, sql},
-    error::{ResultApi, bad_request},
+    error::{ResultApi, bad_request, conflict},
 };
 
 async fn apply_update(
@@ -18,7 +18,14 @@ async fn apply_update(
 ) -> ResultApi<()> {
     let id = update.id.clone();
 
-    let changed = vault_core::conflicts::merge_and_store(db, update).await?;
+    let changed = vault_core::conflicts::merge_and_store(db, update)
+        .await
+        .map_err(|error| match error {
+            vault_core::conflicts::MergeError::VersionConflict => {
+                conflict("Different contents for identical version vector")
+            }
+            vault_core::conflicts::MergeError::Database(err) => err.into(),
+        })?;
 
     if changed {
         db.execute(sql(
@@ -768,5 +775,23 @@ mod secure_queue_tests {
 
         // The other device still has pending updates.
         assert_eq!(queued(&db, OWNER).await, 1);
+    }
+
+    #[tokio::test]
+    async fn duplicate_version_vector_with_different_content_returns_conflict() {
+        let (_dir, db) = setup().await;
+
+        let original = update(OWNER, 100);
+        assert!(push(&db, OWNER, 10, vec![original.clone()]).await.is_ok());
+
+        let mut tampered = original.clone();
+        tampered.value.as_mut().unwrap().envelope = vec![99; 32];
+
+        let err = push(&db, OWNER, 10, vec![tampered]).await.err().unwrap();
+        assert_eq!(err.0, StatusCode::CONFLICT);
+
+        let snapshot = snapshot_for(&db, OWNER, 10).await.ok().unwrap().0;
+        assert_eq!(snapshot.entries.len(), 1);
+        assert!(snapshot.entries.contains(&original));
     }
 }
