@@ -98,6 +98,9 @@ impl VaultStore {
         let mut vault = Vault::from_secret(self.db.clone(), header, client_id.clone(), &secret)?;
         // Recovery requires an existing server vault.
 
+        // Verify server reachability before persisting local state.
+        let nonce = remote.challenge().await?;
+
         let tx = self.db.begin().await?;
         insert_header(&tx, &vault.header, &client_id, &vault.public_key_bytes()).await?;
         vault.initialize_device_identity(&tx).await?;
@@ -107,11 +110,8 @@ impl VaultStore {
         // A lost response must not generate a new device identity.
         tx.commit().await?;
 
-        match remote.register(&vault, false).await {
+        match remote.register_with_nonce(&vault, false, nonce).await {
             Ok(_) => Ok(vault),
-
-            // Keep the local identity so sync can retry registration.
-            Err(Error::Network) => Ok(vault),
 
             Err(Error::RegistrationConflict) => {
                 self.delete_local().await?;

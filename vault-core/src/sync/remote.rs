@@ -90,6 +90,15 @@ impl Remote {
         allow_create: bool,
     ) -> Result<DeviceRegistrationReply> {
         let nonce = self.challenge().await?;
+        self.register_with_nonce(vault, allow_create, nonce).await
+    }
+
+    pub(super) async fn register_with_nonce(
+        &self,
+        vault: &Vault,
+        allow_create: bool,
+        nonce: [u8; 32],
+    ) -> Result<DeviceRegistrationReply> {
         let account_public_key = vault.signer.verifying_key().to_bytes();
         let device_public_key = vault.device_public_key()?;
 
