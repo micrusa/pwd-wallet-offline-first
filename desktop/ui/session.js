@@ -102,9 +102,9 @@ restoreForm.addEventListener("submit", task(async () => {
   const url = byId("restore-url").value.trim();
   const shares = restoreShares.values();
   const password = pw.value;
+  await invoke("recover_vault", { shares, password, url });
   restoreForm.reset();
   restoreShares.reset();
-  await invoke("recover_vault", { shares, password, url });
   await enterVault();
 }));
 
