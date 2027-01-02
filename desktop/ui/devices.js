@@ -245,7 +245,7 @@ function createDeviceRow(device, currentId, currentIsOwner) {
                 const confirmed = await confirmDeviceAction(
                     label,
                     device.device_name,
-                    description + "\\nDevice ID: " + device.client_id
+                    description + "\nDevice ID: " + device.client_id
                 );
 
                 if (!confirmed) return;

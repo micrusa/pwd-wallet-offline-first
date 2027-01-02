@@ -1,4 +1,3 @@
-mod accounts;
 mod auth;
 mod database;
 mod device_security;
