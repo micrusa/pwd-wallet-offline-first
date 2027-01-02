@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.25 (TeX Live 2023/Debian) (preloaded format=pdflatex 2026.11.26)  2 JAN 2027 14:09
+This is pdfTeX, Version 3.141592653-2.6-1.40.25 (TeX Live 2023/Debian) (preloaded format=pdflatex 2026.11.26)  2 JAN 2027 16:32
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -1203,24 +1203,24 @@ Package csquotes Info: Redefining alias 'default' -> 'english'.
  (./main.aux)
 \openout1 = `main.aux'.
 
-LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
-LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
-LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
-LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
-LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
-LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
-LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
-LaTeX Font Info:    Checking defaults for PD1/pdf/m/n on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
-LaTeX Font Info:    Checking defaults for PU/pdf/m/n on input line 26.
-LaTeX Font Info:    ... okay on input line 26.
+LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
+LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
+LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
+LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
+LaTeX Font Info:    Checking defaults for PD1/pdf/m/n on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
+LaTeX Font Info:    Checking defaults for PU/pdf/m/n on input line 31.
+LaTeX Font Info:    ... okay on input line 31.
 
 (/usr/share/texlive/texmf-dist/tex/context/base/mkii/supp-pdf.mkii
 [Loading MPS to PDF converter (version 2006.09.02).]
@@ -1282,9 +1282,9 @@ Package biblatex Info: Automatic encoding selection.
 Package biblatex Info: Trying to load bibliographic data...
 Package biblatex Info: ... file 'main.bbl' found.
  (./main.bbl)
-Package biblatex Info: Reference section=0 on input line 26.
-Package biblatex Info: Reference segment=0 on input line 26.
-Package hyperref Info: Link coloring OFF on input line 26.
+Package biblatex Info: Reference section=0 on input line 31.
+Package biblatex Info: Reference segment=0 on input line 31.
+Package hyperref Info: Link coloring OFF on input line 31.
 (./main.out) (./main.out)
 \@outlinefile=\write5
 \openout5 = `main.out'.
@@ -1293,15 +1293,15 @@ Package hyperref Info: Link coloring OFF on input line 26.
 File: UniBas_Logo_EN_Schwarz_RGB_65.pdf Graphic file (type pdf)
 <use UniBas_Logo_EN_Schwarz_RGB_65.pdf>
 Package pdftex.def Info: UniBas_Logo_EN_Schwarz_RGB_65.pdf  used on input line 
-34.
+39.
 (pdftex.def)             Requested size: 128.0374pt x 41.61734pt.
-LaTeX Font Info:    Trying to load font information for U+msa on input line 34.
+LaTeX Font Info:    Trying to load font information for U+msa on input line 39.
 
 
 (/usr/share/texlive/texmf-dist/tex/latex/amsfonts/umsa.fd
 File: umsa.fd 2013/01/14 v3.01 AMS symbols A
 )
-LaTeX Font Info:    Trying to load font information for U+msb on input line 34.
+LaTeX Font Info:    Trying to load font information for U+msb on input line 39.
 
 
 (/usr/share/texlive/texmf-dist/tex/latex/amsfonts/umsb.fd
@@ -1309,31 +1309,31 @@ File: umsb.fd 2013/01/14 v3.01 AMS symbols B
 )
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `\includegraphics' on input line 34.
+(hyperref)                removing `\includegraphics' on input line 39.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `subscript' on input line 34.
+(hyperref)                removing `subscript' on input line 39.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `subscript' on input line 34.
+(hyperref)                removing `subscript' on input line 39.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `subscript' on input line 34.
+(hyperref)                removing `subscript' on input line 39.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `subscript' on input line 34.
+(hyperref)                removing `subscript' on input line 39.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `subscript' on input line 34.
+(hyperref)                removing `subscript' on input line 39.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `\\' on input line 34.
+(hyperref)                removing `\\' on input line 39.
 
 (./reportContent/reportContent.tex
 Overfull \hbox (2.75807pt too wide) in paragraph at lines 2--3
@@ -1342,59 +1342,56 @@ Pass-word wal-
  []
 
 (./reportContent/sections/introduction.tex)
-(./reportContent/sections/background.tex)
-(./reportContent/sections/methodology.tex)
-(./reportContent/sections/implementation.tex)
-(./reportContent/sections/results.tex) (./reportContent/sections/discussion.tex
-) (./reportContent/sections/conclusion.tex)) [1
+(./reportContent/sections/background.tex [1
 
 
 {/var/lib/texmf/fonts/map/pdftex/updmap/pdftex.map} <./UniBas_Logo_EN_Schwarz_R
-GB_65.pdf>] (./main.aux)
+GB_65.pdf>])
+(./reportContent/sections/methodology.tex)
+(./reportContent/sections/implementation.tex)
+(./reportContent/sections/results.tex) (./reportContent/sections/discussion.tex
+) (./reportContent/sections/conclusion.tex)
+(./reportContent/sections/ai_declaration.tex))
+LaTeX Font Info:    Trying to load font information for T1+cmtt on input line 4
+0.
+
+(/usr/share/texlive/texmf-dist/tex/latex/base/t1cmtt.fd
+File: t1cmtt.fd 2023/04/13 v2.5m Standard LaTeX font definitions
+) [2] [3] (./main.aux)
  ***********
 LaTeX2e <2023-11-01> patch level 1
 L3 programming layer <2024-01-22>
  ***********
-
-
-LaTeX Warning: There were undefined references.
-
-
-Package rerunfilecheck Warning: File `main.out' has changed.
-(rerunfilecheck)                Rerun to get outlines right
-(rerunfilecheck)                or use package `bookmark'.
-
-Package rerunfilecheck Info: Checksums for `main.out':
-(rerunfilecheck)             Before: B9172DB3BA21344EE7D7F63DAF03C55B;336
-(rerunfilecheck)             After:  46A22420C430DDBEF7FCD19AB39C50A4;419.
-
-Package biblatex Warning: Please (re)run Biber on the file:
-(biblatex)                main
-(biblatex)                and rerun LaTeX afterwards.
-
+Package rerunfilecheck Info: File `main.out' has not changed.
+(rerunfilecheck)             Checksum: 46A22420C430DDBEF7FCD19AB39C50A4;419.
 Package logreq Info: Writing requests to 'main.run.xml'.
 \openout1 = `main.run.xml'.
 
  ) 
 Here is how much of TeX's memory you used:
- 35956 strings out of 476056
- 678864 string characters out of 5791603
- 1930975 words of memory out of 5000000
- 57448 multiletter control sequences out of 15000+600000
- 565841 words of font info for 52 fonts, out of 8000000 for 9000
+ 36055 strings out of 476056
+ 681866 string characters out of 5791603
+ 1942975 words of memory out of 5000000
+ 57521 multiletter control sequences out of 15000+600000
+ 568371 words of font info for 56 fonts, out of 8000000 for 9000
  59 hyphenation exceptions out of 8191
- 84i,5n,87p,1149b,1817s stack positions out of 10000i,1000n,20000p,200000b,200000s
- </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/ec/ecti1000.6
-00pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/ec/ecbx120
-0.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/ec/ecbx
-0900.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/ec/e
-crm0900.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/e
-c/ecrm1000.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappe
-n/ec/ecbx1440.600pk>
-Output written on main.pdf (1 page, 242564 bytes).
+ 84i,6n,87p,1149b,1817s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/ec/ectt1000.6
+00pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/ec/eccc100
+0.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/ec/ecti
+1000.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/ec/e
+crm0700.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappen/e
+c/ecbx1000.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jknappe
+n/ec/ecbx1200.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/jkna
+ppen/ec/ecbx0900.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfour/j
+knappen/ec/ecrm0900.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/ljfou
+r/jknappen/ec/ecrm1000.600pk> </home/micrusa/.texlive2023/texmf-var/fonts/pk/lj
+four/jknappen/ec/ecbx1440.600pk></usr/share/texlive/texmf-dist/fonts/type1/publ
+ic/amsfonts/cm/cmmi10.pfb>
+Output written on main.pdf (3 pages, 311812 bytes).
 PDF statistics:
- 228 PDF objects out of 1000 (max. 8388607)
- 61 compressed objects within 1 object stream
- 13 named destinations out of 1000 (max. 500000)
+ 485 PDF objects out of 1000 (max. 8388607)
+ 131 compressed objects within 2 object streams
+ 29 named destinations out of 1000 (max. 500000)
  26 words of extra memory for PDF output out of 10000 (max. 10000000)
 

@@ -15,6 +15,11 @@
 \usepackage{pdfpages}
 \usepackage{csquotes}
 \usepackage[backend=biber,style=numeric]{biblatex}
+\DeclareFieldFormat{urldate}{%
+  \mkbibparens{\bibstring{urlseen}\space
+    \ifnum\thefield{urlday}<10 0\fi\thefield{urlday}/%
+    \ifnum\thefield{urlmonth}<10 0\fi\thefield{urlmonth}/%
+    \thefield{urlyear}}}
 \usepackage{xurl}
 \usepackage[hidelinks]{hyperref}
 \usepackage{cleveref}

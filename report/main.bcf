@@ -2361,6 +2361,17 @@
     <bcf:datasource type="file" datatype="bibtex" glob="false">reportContent/sections/report.bib</bcf:datasource>
   </bcf:bibdata>
   <bcf:section number="0">
+    <bcf:citekey order="1" intorder="1">kleppmann2019local</bcf:citekey>
+    <bcf:citekey order="2" intorder="1">parker1983detection</bcf:citekey>
+    <bcf:citekey order="3" intorder="1">lamport1978time</bcf:citekey>
+    <bcf:citekey order="4" intorder="1">decandia2007dynamo</bcf:citekey>
+    <bcf:citekey order="5" intorder="1">rfc9106</bcf:citekey>
+    <bcf:citekey order="6" intorder="1">rfc5869</bcf:citekey>
+    <bcf:citekey order="7" intorder="1">nist80038d</bcf:citekey>
+    <bcf:citekey order="8" intorder="1">rfc8032</bcf:citekey>
+    <bcf:citekey order="9" intorder="1">shamir1979share</bcf:citekey>
+    <bcf:citekey order="10" intorder="1">bitwarden_offline</bcf:citekey>
+    <bcf:citekey order="11" intorder="1">keepass_sync</bcf:citekey>
   </bcf:section>
   <!-- SORTING TEMPLATES -->
   <bcf:sortingtemplate name="nty">

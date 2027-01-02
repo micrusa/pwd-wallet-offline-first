@@ -1,1 +1,18 @@
 \section{Background and Related Work}
+
+\subsection{Offline-First Personal Replication and Conflict Management}
+
+Offline-first software keeps persistent state on each device so reads and writes do not depend on network connectivity~\cite{kleppmann2019local}. However, the same entry may be modified concurrently, requiring conflict management strategies. A simple strategy is last-writer-wins (LWW) using physical timestamps, which is vulnerable to clock skew and silently discards concurrent edits.
+
+To avoid data loss, version vectors~\cite{parker1983detection} build on logical clocks~\cite{lamport1978time} by tracking a per-device update counter on each entry. When neither version's vector dominates the other, the updates are concurrent. Rather than dropping one edit, systems can preserve both versions and defer resolution to the user~\cite{decandia2007dynamo}.
+
+\subsection{Encryption and Recovery}
+
+End-to-end encryption (E2EE) hides plaintext credentials from an untrusted server and network intermediaries. Argon2Id~\cite{rfc9106} is often used to derive keys from a local password, HKDF~\cite{rfc5869} to derive subkeys, AES-GCM~\cite{nist80038d} for symmetric encryption, and Ed25519~\cite{rfc8032} for authentication and authorization based on asymmetric encryption.
+
+E2EE prevents server-assisted password resets, so losing all devices would permanently lock out the user. To address this issue, Shamir's Secret Sharing~\cite{shamir1979share} splits a secret into $N$ shares such that any $M$ shares reconstruct it, while fewer than $M$
+reveal no information.
+
+\subsection{Related Work}
+
+Mainstream password managers often rely on centralized servers for data storage and access. For example, Bitwarden requires connectivity for creating, modifying and deleting entries~\cite{bitwarden_offline}, while allowing read-only offline access using a cached vault. Other alternatives such as KeePass operate offline-first, but synchronization remains a responsibility of the user: cloud file-syncing produces whole-database conflicts hard to address, while KeePass's built-in synchronization relies on modification timestamps~\cite{keepass_sync}. Our prototype targets the middle-ground: an offline-first password wallet with manual per-entry conflict resolution and device-level access control.

@@ -19,34 +19,476 @@
 
 \refsection{0}
   \datalist[entry]{nty/global//global/global}
-    \entry{kopka1995guide}{book}{}
-      \name{author}{2}{}{%
-        {{hash=7ad513520366785f926861843001ed4e}{%
-           family={Kopka},
-           familyi={K\bibinitperiod},
-           given={Helmut},
-           giveni={H\bibinitperiod}}}%
-        {{hash=8d668f2ff08c48a82cff87c087cdf12e}{%
-           family={Daly},
+    \entry{rfc9106}{misc}{}
+      \name{author}{4}{}{%
+        {{hash=6b9702c0a225b2966f2e07631bcfe935}{%
+           family={Biryukov},
+           familyi={B\bibinitperiod},
+           given={Alex},
+           giveni={A\bibinitperiod}}}%
+        {{hash=bf937d804c107f19fafa536592af6563}{%
+           family={Dinu},
            familyi={D\bibinitperiod},
-           given={Patrick\bibnamedelima W.},
-           giveni={P\bibinitperiod\bibinitdelim W\bibinitperiod}}}%
+           given={Daniel},
+           giveni={D\bibinitperiod}}}%
+        {{hash=d38e18b5ec4018e5f12aab4287c4a08f}{%
+           family={Khovratovich},
+           familyi={K\bibinitperiod},
+           given={Dmitry},
+           giveni={D\bibinitperiod}}}%
+        {{hash=97ec76c57a8640354d28158df00f4d85}{%
+           family={Josefsson},
+           familyi={J\bibinitperiod},
+           given={Simon},
+           giveni={S\bibinitperiod}}}%
       }
       \list{publisher}{1}{%
-        {Addison-Wesley}%
+        {RFC Editor}%
       }
-      \strng{namehash}{787774515110f46e582c206f217ae671}
-      \strng{fullhash}{787774515110f46e582c206f217ae671}
-      \strng{bibnamehash}{787774515110f46e582c206f217ae671}
-      \strng{authorbibnamehash}{787774515110f46e582c206f217ae671}
-      \strng{authornamehash}{787774515110f46e582c206f217ae671}
-      \strng{authorfullhash}{787774515110f46e582c206f217ae671}
+      \strng{namehash}{cfdc6a9bb277c355d2e1fd83c9c162e4}
+      \strng{fullhash}{1de80084b8a4b9d90e55d24aef8b42ad}
+      \strng{bibnamehash}{cfdc6a9bb277c355d2e1fd83c9c162e4}
+      \strng{authorbibnamehash}{cfdc6a9bb277c355d2e1fd83c9c162e4}
+      \strng{authornamehash}{cfdc6a9bb277c355d2e1fd83c9c162e4}
+      \strng{authorfullhash}{1de80084b8a4b9d90e55d24aef8b42ad}
+      \field{sortinit}{B}
+      \field{sortinithash}{d7095fff47cda75ca2589920aae98399}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{month}{9}
+      \field{number}{9106}
+      \field{series}{Request for Comments}
+      \field{title}{Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications}
+      \field{year}{2021}
+      \verb{doi}
+      \verb 10.17487/RFC9106
+      \endverb
+      \verb{urlraw}
+      \verb https://www.rfc-editor.org/info/rfc9106
+      \endverb
+      \verb{url}
+      \verb https://www.rfc-editor.org/info/rfc9106
+      \endverb
+    \endentry
+    \entry{bitwarden_offline}{online}{}
+      \name{author}{1}{}{%
+        {{hash=41c40cb45b3c59a813da51fcf83d04b2}{%
+           family={{Bitwarden}},
+           familyi={B\bibinitperiod}}}%
+      }
+      \strng{namehash}{41c40cb45b3c59a813da51fcf83d04b2}
+      \strng{fullhash}{41c40cb45b3c59a813da51fcf83d04b2}
+      \strng{bibnamehash}{41c40cb45b3c59a813da51fcf83d04b2}
+      \strng{authorbibnamehash}{41c40cb45b3c59a813da51fcf83d04b2}
+      \strng{authornamehash}{41c40cb45b3c59a813da51fcf83d04b2}
+      \strng{authorfullhash}{41c40cb45b3c59a813da51fcf83d04b2}
+      \field{sortinit}{B}
+      \field{sortinithash}{d7095fff47cda75ca2589920aae98399}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{title}{Using Bitwarden Offline}
+      \field{urlday}{2}
+      \field{urlmonth}{1}
+      \field{urlyear}{2027}
+      \field{urldateera}{ce}
+      \verb{urlraw}
+      \verb https://bitwarden.com/help/using-bitwarden-offline/
+      \endverb
+      \verb{url}
+      \verb https://bitwarden.com/help/using-bitwarden-offline/
+      \endverb
+    \endentry
+    \entry{decandia2007dynamo}{inproceedings}{}
+      \name{author}{9}{}{%
+        {{hash=d5c41c0ac7ba7e89ace423e49e7fdc44}{%
+           family={DeCandia},
+           familyi={D\bibinitperiod},
+           given={Giuseppe},
+           giveni={G\bibinitperiod}}}%
+        {{hash=6082e8ea5d31af84a1f8d23fe19f1069}{%
+           family={Hastorun},
+           familyi={H\bibinitperiod},
+           given={Deniz},
+           giveni={D\bibinitperiod}}}%
+        {{hash=65e5bb2e5094e3f29ff9489826202fec}{%
+           family={Jampani},
+           familyi={J\bibinitperiod},
+           given={Madan},
+           giveni={M\bibinitperiod}}}%
+        {{hash=fbf8232f34db8c435e88d3fda626ba27}{%
+           family={Kakulapati},
+           familyi={K\bibinitperiod},
+           given={Gunavardhan},
+           giveni={G\bibinitperiod}}}%
+        {{hash=69381b01b9ac73dc672002d91982b8ab}{%
+           family={Lakshman},
+           familyi={L\bibinitperiod},
+           given={Avinash},
+           giveni={A\bibinitperiod}}}%
+        {{hash=c3033dfe7499541df03f25d6df8e03d1}{%
+           family={Pilchin},
+           familyi={P\bibinitperiod},
+           given={Alex},
+           giveni={A\bibinitperiod}}}%
+        {{hash=4ad6c42d13d83343aea429cf41b629f5}{%
+           family={Sivasubramanian},
+           familyi={S\bibinitperiod},
+           given={Swaminathan},
+           giveni={S\bibinitperiod}}}%
+        {{hash=1aff2a593efecd57660f7e8f0600ffff}{%
+           family={Vosshall},
+           familyi={V\bibinitperiod},
+           given={Peter},
+           giveni={P\bibinitperiod}}}%
+        {{hash=288122751d34bf910fc7f5f89e9d3300}{%
+           family={Vogels},
+           familyi={V\bibinitperiod},
+           given={Werner},
+           giveni={W\bibinitperiod}}}%
+      }
+      \list{publisher}{1}{%
+        {ACM}%
+      }
+      \strng{namehash}{8ba41e09a0f2ba8f35f0541990aa5f3e}
+      \strng{fullhash}{02a5f6f3af91de01fdf370a160386494}
+      \strng{bibnamehash}{8ba41e09a0f2ba8f35f0541990aa5f3e}
+      \strng{authorbibnamehash}{8ba41e09a0f2ba8f35f0541990aa5f3e}
+      \strng{authornamehash}{8ba41e09a0f2ba8f35f0541990aa5f3e}
+      \strng{authorfullhash}{02a5f6f3af91de01fdf370a160386494}
+      \field{sortinit}{D}
+      \field{sortinithash}{6f385f66841fb5e82009dc833c761848}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{booktitle}{Proceedings of the Twenty-First ACM SIGOPS Symposium on Operating Systems Principles (SOSP 2007)}
+      \field{title}{Dynamo: Amazon's Highly Available Key-Value Store}
+      \field{year}{2007}
+      \field{pages}{205\bibrangedash 220}
+      \range{pages}{16}
+      \verb{doi}
+      \verb 10.1145/1294261.1294281
+      \endverb
+    \endentry
+    \entry{nist80038d}{report}{}
+      \name{author}{1}{}{%
+        {{hash=cb698fb75e6c17d7b7bffc2da99a0db2}{%
+           family={Dworkin},
+           familyi={D\bibinitperiod},
+           given={Morris},
+           giveni={M\bibinitperiod}}}%
+      }
+      \list{institution}{2}{%
+        {National Institute of Standards}%
+        {Technology}%
+      }
+      \strng{namehash}{cb698fb75e6c17d7b7bffc2da99a0db2}
+      \strng{fullhash}{cb698fb75e6c17d7b7bffc2da99a0db2}
+      \strng{bibnamehash}{cb698fb75e6c17d7b7bffc2da99a0db2}
+      \strng{authorbibnamehash}{cb698fb75e6c17d7b7bffc2da99a0db2}
+      \strng{authornamehash}{cb698fb75e6c17d7b7bffc2da99a0db2}
+      \strng{authorfullhash}{cb698fb75e6c17d7b7bffc2da99a0db2}
+      \field{sortinit}{D}
+      \field{sortinithash}{6f385f66841fb5e82009dc833c761848}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{month}{11}
+      \field{number}{800-38D}
+      \field{title}{Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC}
+      \field{type}{NIST Special Publication}
+      \field{year}{2007}
+      \verb{doi}
+      \verb 10.6028/NIST.SP.800-38D
+      \endverb
+    \endentry
+    \entry{rfc8032}{misc}{}
+      \name{author}{2}{}{%
+        {{hash=97ec76c57a8640354d28158df00f4d85}{%
+           family={Josefsson},
+           familyi={J\bibinitperiod},
+           given={Simon},
+           giveni={S\bibinitperiod}}}%
+        {{hash=80783b1a7860da0eda4a2ca3f8434f66}{%
+           family={Liusvaara},
+           familyi={L\bibinitperiod},
+           given={Ilari},
+           giveni={I\bibinitperiod}}}%
+      }
+      \list{publisher}{1}{%
+        {RFC Editor}%
+      }
+      \strng{namehash}{b3b08047d44ad47ea9a90d61cc647064}
+      \strng{fullhash}{b3b08047d44ad47ea9a90d61cc647064}
+      \strng{bibnamehash}{b3b08047d44ad47ea9a90d61cc647064}
+      \strng{authorbibnamehash}{b3b08047d44ad47ea9a90d61cc647064}
+      \strng{authornamehash}{b3b08047d44ad47ea9a90d61cc647064}
+      \strng{authorfullhash}{b3b08047d44ad47ea9a90d61cc647064}
+      \field{sortinit}{J}
+      \field{sortinithash}{b2f54a9081ace9966a7cb9413811edb4}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{month}{1}
+      \field{number}{8032}
+      \field{series}{Request for Comments}
+      \field{title}{Edwards-Curve Digital Signature Algorithm (EdDSA)}
+      \field{year}{2017}
+      \verb{doi}
+      \verb 10.17487/RFC8032
+      \endverb
+      \verb{urlraw}
+      \verb https://www.rfc-editor.org/info/rfc8032
+      \endverb
+      \verb{url}
+      \verb https://www.rfc-editor.org/info/rfc8032
+      \endverb
+    \endentry
+    \entry{kleppmann2019local}{inproceedings}{}
+      \name{author}{4}{}{%
+        {{hash=34b8d5b1d29d175527a6642f3ec8a76d}{%
+           family={Kleppmann},
+           familyi={K\bibinitperiod},
+           given={Martin},
+           giveni={M\bibinitperiod}}}%
+        {{hash=78c94d63299ff16130ed37a90dc97dcd}{%
+           family={Wiggins},
+           familyi={W\bibinitperiod},
+           given={Adam},
+           giveni={A\bibinitperiod}}}%
+        {{hash=08be746e5ba7584220bcbba879dcd1a8}{%
+           family={Hardenberg},
+           familyi={H\bibinitperiod},
+           given={Peter},
+           giveni={P\bibinitperiod},
+           prefix={van},
+           prefixi={v\bibinitperiod}}}%
+        {{hash=f5993cfac255bd2b5bb68477efc3e861}{%
+           family={McGranaghan},
+           familyi={M\bibinitperiod},
+           given={Mark},
+           giveni={M\bibinitperiod}}}%
+      }
+      \list{publisher}{1}{%
+        {ACM}%
+      }
+      \strng{namehash}{190bc155ebad979b359619e3af909d01}
+      \strng{fullhash}{f478c18f14ce2a2878a72bae33c2bed3}
+      \strng{bibnamehash}{190bc155ebad979b359619e3af909d01}
+      \strng{authorbibnamehash}{190bc155ebad979b359619e3af909d01}
+      \strng{authornamehash}{190bc155ebad979b359619e3af909d01}
+      \strng{authorfullhash}{f478c18f14ce2a2878a72bae33c2bed3}
       \field{sortinit}{K}
       \field{sortinithash}{c02bf6bff1c488450c352b40f5d853ab}
       \field{labelnamesource}{author}
       \field{labeltitlesource}{title}
-      \field{title}{A Guide to LaTeX2e}
-      \field{year}{1995}
+      \field{booktitle}{Proceedings of the 2019 ACM SIGPLAN International Symposium on New Ideas, New Paradigms, and Reflections on Programming and Software (Onward! 2019)}
+      \field{title}{Local-First Software: You Own Your Data, in spite of the Cloud}
+      \field{year}{2019}
+      \field{pages}{154\bibrangedash 178}
+      \range{pages}{25}
+      \verb{doi}
+      \verb 10.1145/3359591.3359737
+      \endverb
+    \endentry
+    \entry{rfc5869}{misc}{}
+      \name{author}{2}{}{%
+        {{hash=088445b3855bedf4bcc9d25651eb98b2}{%
+           family={Krawczyk},
+           familyi={K\bibinitperiod},
+           given={Hugo},
+           giveni={H\bibinitperiod}}}%
+        {{hash=dc2f23c3f14f9cd1c536b30807ce64ef}{%
+           family={Eronen},
+           familyi={E\bibinitperiod},
+           given={Pasi},
+           giveni={P\bibinitperiod}}}%
+      }
+      \list{publisher}{1}{%
+        {RFC Editor}%
+      }
+      \strng{namehash}{7aa18e167d610292530e7275ce23cbbc}
+      \strng{fullhash}{7aa18e167d610292530e7275ce23cbbc}
+      \strng{bibnamehash}{7aa18e167d610292530e7275ce23cbbc}
+      \strng{authorbibnamehash}{7aa18e167d610292530e7275ce23cbbc}
+      \strng{authornamehash}{7aa18e167d610292530e7275ce23cbbc}
+      \strng{authorfullhash}{7aa18e167d610292530e7275ce23cbbc}
+      \field{sortinit}{K}
+      \field{sortinithash}{c02bf6bff1c488450c352b40f5d853ab}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{month}{5}
+      \field{number}{5869}
+      \field{series}{Request for Comments}
+      \field{title}{HMAC-based Extract-and-Expand Key Derivation Function (HKDF)}
+      \field{year}{2010}
+      \verb{doi}
+      \verb 10.17487/RFC5869
+      \endverb
+      \verb{urlraw}
+      \verb https://www.rfc-editor.org/info/rfc5869
+      \endverb
+      \verb{url}
+      \verb https://www.rfc-editor.org/info/rfc5869
+      \endverb
+    \endentry
+    \entry{lamport1978time}{article}{}
+      \name{author}{1}{}{%
+        {{hash=5d77435450d10a850a5b58577b9a456b}{%
+           family={Lamport},
+           familyi={L\bibinitperiod},
+           given={Leslie},
+           giveni={L\bibinitperiod}}}%
+      }
+      \strng{namehash}{5d77435450d10a850a5b58577b9a456b}
+      \strng{fullhash}{5d77435450d10a850a5b58577b9a456b}
+      \strng{bibnamehash}{5d77435450d10a850a5b58577b9a456b}
+      \strng{authorbibnamehash}{5d77435450d10a850a5b58577b9a456b}
+      \strng{authornamehash}{5d77435450d10a850a5b58577b9a456b}
+      \strng{authorfullhash}{5d77435450d10a850a5b58577b9a456b}
+      \field{sortinit}{L}
+      \field{sortinithash}{7c47d417cecb1f4bd38d1825c427a61a}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{journaltitle}{Communications of the ACM}
+      \field{number}{7}
+      \field{title}{Time, Clocks, and the Ordering of Events in a Distributed System}
+      \field{volume}{21}
+      \field{year}{1978}
+      \field{pages}{558\bibrangedash 565}
+      \range{pages}{8}
+      \verb{doi}
+      \verb 10.1145/359545.359563
+      \endverb
+    \endentry
+    \entry{parker1983detection}{article}{}
+      \name{author}{10}{}{%
+        {{hash=6ae33448a2f5b299b0e782072bcaf5f5}{%
+           family={Parker},
+           familyi={P\bibinitperiod},
+           given={D.\bibnamedelimi Stott},
+           giveni={D\bibinitperiod\bibinitdelim S\bibinitperiod}}}%
+        {{hash=ff662c83d7407be974bfad3bd02456bc}{%
+           family={Popek},
+           familyi={P\bibinitperiod},
+           given={Gerald\bibnamedelima J.},
+           giveni={G\bibinitperiod\bibinitdelim J\bibinitperiod}}}%
+        {{hash=aeae2acacd3f35ce3fd73e23b2460ad9}{%
+           family={Rudisin},
+           familyi={R\bibinitperiod},
+           given={Gerard},
+           giveni={G\bibinitperiod}}}%
+        {{hash=d893c973c4f20bf8527cb16843213498}{%
+           family={Stoughton},
+           familyi={S\bibinitperiod},
+           given={Allen},
+           giveni={A\bibinitperiod}}}%
+        {{hash=5271a5f018cc629698b6777346533c8f}{%
+           family={Walker},
+           familyi={W\bibinitperiod},
+           given={Bruce\bibnamedelima J.},
+           giveni={B\bibinitperiod\bibinitdelim J\bibinitperiod}}}%
+        {{hash=8052891d31b8b03340a3ee47c70fe41b}{%
+           family={Walton},
+           familyi={W\bibinitperiod},
+           given={Evelyn},
+           giveni={E\bibinitperiod}}}%
+        {{hash=71d9d98558fafb84875d8bccd1c21b08}{%
+           family={Chow},
+           familyi={C\bibinitperiod},
+           given={Johanna\bibnamedelima M.},
+           giveni={J\bibinitperiod\bibinitdelim M\bibinitperiod}}}%
+        {{hash=ec58316fb3cb15aaa01b1f3d00a464b1}{%
+           family={Edwards},
+           familyi={E\bibinitperiod},
+           given={David},
+           giveni={D\bibinitperiod}}}%
+        {{hash=7bbf12d73d1f3df70b071cf4a2e2342f}{%
+           family={Kiser},
+           familyi={K\bibinitperiod},
+           given={Stephen},
+           giveni={S\bibinitperiod}}}%
+        {{hash=2bc18a2e837cef5f7099ded9dc91059c}{%
+           family={Kline},
+           familyi={K\bibinitperiod},
+           given={Charles},
+           giveni={C\bibinitperiod}}}%
+      }
+      \strng{namehash}{dd5a6eb0c6ba1d09156cef1f43899555}
+      \strng{fullhash}{33fd76a08b08f0636219a9cdfed7c77f}
+      \strng{bibnamehash}{dd5a6eb0c6ba1d09156cef1f43899555}
+      \strng{authorbibnamehash}{dd5a6eb0c6ba1d09156cef1f43899555}
+      \strng{authornamehash}{dd5a6eb0c6ba1d09156cef1f43899555}
+      \strng{authorfullhash}{33fd76a08b08f0636219a9cdfed7c77f}
+      \field{sortinit}{P}
+      \field{sortinithash}{ff3bcf24f47321b42cb156c2cc8a8422}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{journaltitle}{IEEE Transactions on Software Engineering}
+      \field{number}{3}
+      \field{title}{Detection of Mutual Inconsistency in Distributed Systems}
+      \field{volume}{SE-9}
+      \field{year}{1983}
+      \field{pages}{240\bibrangedash 247}
+      \range{pages}{8}
+      \verb{doi}
+      \verb 10.1109/TSE.1983.236733
+      \endverb
+    \endentry
+    \entry{keepass_sync}{online}{}
+      \name{author}{1}{}{%
+        {{hash=ea63d3ff3115acc3ce4bf6aabfc36c94}{%
+           family={Reichl},
+           familyi={R\bibinitperiod},
+           given={Dominik},
+           giveni={D\bibinitperiod}}}%
+      }
+      \strng{namehash}{ea63d3ff3115acc3ce4bf6aabfc36c94}
+      \strng{fullhash}{ea63d3ff3115acc3ce4bf6aabfc36c94}
+      \strng{bibnamehash}{ea63d3ff3115acc3ce4bf6aabfc36c94}
+      \strng{authorbibnamehash}{ea63d3ff3115acc3ce4bf6aabfc36c94}
+      \strng{authornamehash}{ea63d3ff3115acc3ce4bf6aabfc36c94}
+      \strng{authorfullhash}{ea63d3ff3115acc3ce4bf6aabfc36c94}
+      \field{sortinit}{R}
+      \field{sortinithash}{5e1c39a9d46ffb6bebd8f801023a9486}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{title}{KeePass Synchronization}
+      \field{urlday}{2}
+      \field{urlmonth}{1}
+      \field{urlyear}{2027}
+      \field{urldateera}{ce}
+      \verb{urlraw}
+      \verb https://keepass.info/help/v2/sync.html
+      \endverb
+      \verb{url}
+      \verb https://keepass.info/help/v2/sync.html
+      \endverb
+    \endentry
+    \entry{shamir1979share}{article}{}
+      \name{author}{1}{}{%
+        {{hash=71b77dd8ab33fe646ef25cded49e9881}{%
+           family={Shamir},
+           familyi={S\bibinitperiod},
+           given={Adi},
+           giveni={A\bibinitperiod}}}%
+      }
+      \strng{namehash}{71b77dd8ab33fe646ef25cded49e9881}
+      \strng{fullhash}{71b77dd8ab33fe646ef25cded49e9881}
+      \strng{bibnamehash}{71b77dd8ab33fe646ef25cded49e9881}
+      \strng{authorbibnamehash}{71b77dd8ab33fe646ef25cded49e9881}
+      \strng{authornamehash}{71b77dd8ab33fe646ef25cded49e9881}
+      \strng{authorfullhash}{71b77dd8ab33fe646ef25cded49e9881}
+      \field{sortinit}{S}
+      \field{sortinithash}{b164b07b29984b41daf1e85279fbc5ab}
+      \field{labelnamesource}{author}
+      \field{labeltitlesource}{title}
+      \field{journaltitle}{Communications of the ACM}
+      \field{number}{11}
+      \field{title}{How to Share a Secret}
+      \field{volume}{22}
+      \field{year}{1979}
+      \field{pages}{612\bibrangedash 613}
+      \range{pages}{2}
+      \verb{doi}
+      \verb 10.1145/359168.359176
+      \endverb
     \endentry
   \enddatalist
 \endrefsection

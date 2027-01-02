@@ -1,2 +1,5 @@
 \section{Introduction}
 
+People access application credentials across multiple devices that are frequently offline. Therefore, a password manager should keep functional when the devices are offline, while ensuring that any modifications eventually reach all devices. This becomes particularly challenging when multiple devices can modify the same credentials while offline. Also, users may lose access to the devices, and may not trust a centralized server storing credentials that provide access to sensitive information.
+
+To solve these problems, we designed an offline-first password wallet using Rust and Tauri across desktop and mobile devices, implementing a replication protocol based on version vectors with manual conflict resolution, end-to-end encrypted storage, a challenge-response authentication layer over a synchronization server and master-key recovery using $M$-of-$N$ Shamir secret sharing.
