@@ -1,6 +1,6 @@
 use axum::http::StatusCode;
 use ed25519_dalek::{Signer, SigningKey};
-use sea_orm::{ConnectionTrait, Database, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use tempfile::tempdir;
 use vault_core::protocol::{
     Challenge, Ciphertext, DeviceAccessAction, DeviceAccessRequest, DeviceApprovalRequest,
@@ -248,9 +248,13 @@ async fn devices_can_be_listed_renamed_and_removed() {
     assert_eq!(response.status(), StatusCode::OK);
 
     // Verify that device B has a pending queue entry.
-    let db = Database::connect(format!("sqlite://{}", path.display()))
-        .await
-        .unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(sea_orm::sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap(),
+    );
 
     let queued: i64 = db
         .query_one(Statement::from_sql_and_values(
@@ -950,9 +954,13 @@ async fn vault_client_supports_device_management() {
     );
 
     // All pending server updates must be acknowledged.
-    let db = Database::connect(format!("sqlite://{}", path.display()))
-        .await
-        .unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(sea_orm::sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap(),
+    );
 
     let queued: i64 = db
         .query_one(Statement::from_string(

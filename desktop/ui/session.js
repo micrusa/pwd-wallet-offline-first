@@ -17,6 +17,34 @@ const recoverForm = byId("recover-form");
 const tabCreate = byId("tab-create");
 const tabRestore = byId("tab-restore");
 
+const settingsSections = {
+  server: {
+    tab: byId("settings-tab-server"),
+    panel: byId("settings-panel-server"),
+  },
+  devices: {
+    tab: byId("settings-tab-devices"),
+    panel: byId("settings-panel-devices"),
+  },
+  recovery: {
+    tab: byId("settings-tab-recovery"),
+    panel: byId("settings-panel-recovery"),
+  },
+};
+
+function setSettingsTab(activeSection) {
+  for (const [section, { tab, panel }] of Object.entries(settingsSections)) {
+    const active = section === activeSection;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+    panel.hidden = !active;
+  }
+  clearError();
+  if (activeSection === "devices") {
+    void refreshDevices();
+  }
+}
+
 const lockBtn = byId("lock");
 const settingsBtn = byId("open-settings");
 
@@ -102,9 +130,9 @@ restoreForm.addEventListener("submit", task(async () => {
   const url = byId("restore-url").value.trim();
   const shares = restoreShares.values();
   const password = pw.value;
+  await invoke("recover_vault", { shares, password, url });
   restoreForm.reset();
   restoreShares.reset();
-  await invoke("recover_vault", { shares, password, url });
   await enterVault();
 }));
 
@@ -152,12 +180,16 @@ byId("delete-local").addEventListener("click", task(async () => {
   showAuth(false);
 }));
 
+for (const [section, { tab }] of Object.entries(settingsSections)) {
+  tab.addEventListener("click", () => setSettingsTab(section));
+}
+
 settingsBtn.addEventListener("click", task(() => {
   if (!confirmDiscardChanges()) return;
   byId("vault-view").hidden = true;
   byId("editor-view").hidden = true;
   settingsView.hidden = false;
-  void refreshDevices();
+  setSettingsTab("server");
 }));
 
 byId("close-settings").addEventListener("click", task(async () => {

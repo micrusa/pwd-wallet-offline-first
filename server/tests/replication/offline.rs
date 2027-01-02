@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use sea_orm::{ConnectionTrait, Database, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use tempfile::tempdir;
 use vault_core::{Error, VaultStore};
 
@@ -131,9 +131,13 @@ async fn concurrent_offline_edits_are_preserved_and_resolved() {
     assert_eq!(vb.get(&original).await.unwrap().password, "A edit (older)");
 
     // Per-client queues should now be empty after acknowledgements.
-    let db = Database::connect(format!("sqlite://{}", path.display()))
-        .await
-        .unwrap();
+    let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(
+        sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(sea_orm::sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap(),
+    );
     let queued: i64 = db
         .query_one(Statement::from_string(
             DbBackend::Sqlite,

@@ -3,3 +3,10 @@
 
 /server.sqlite
 /server.sqlite-*
+
+*.apk
+*.aab
+*.keystore
+*.jks
+.env
+

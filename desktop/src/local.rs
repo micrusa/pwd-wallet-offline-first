@@ -1,8 +1,6 @@
-use std::{
-    fs::{self, File, OpenOptions},
-    io,
-    path::PathBuf,
-};
+use std::{fs, io, path::PathBuf};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::fs::{File, OpenOptions};
 
 use vault_core::VaultStore;
 
@@ -11,21 +9,27 @@ const VAULT_FILE: &str = "vault.sqlite";
 pub struct LocalWallet {
     path: PathBuf,
     store: Option<VaultStore>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     _lock: File,
 }
 
 impl LocalWallet {
     pub fn new(directory: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&directory)?;
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(directory.join("vault.lock"))?;
-        lock.try_lock().map_err(io::Error::other)?;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let lock = {
+            let lock = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(directory.join("vault.lock"))?;
+            lock.try_lock().map_err(io::Error::other)?;
+            lock
+        };
         Ok(Self {
             path: directory.join(VAULT_FILE),
             store: None,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             _lock: lock,
         })
     }

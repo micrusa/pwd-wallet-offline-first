@@ -1,7 +1,7 @@
 # Offline-First Password Wallet
 
-An offline-first, end-to-end encrypted desktop password wallet
-built with Rust, Tauri, Axum, and SQLite (SeaORM).
+An offline-first, end-to-end encrypted desktop and mobile password wallet
+built with Rust, Tauri 2, Axum, and SQLite (SeaORM).
 
 The project explores secure replication, offline availability,
 device authentication, causal consistency, and conflict resolution
@@ -302,14 +302,14 @@ sequenceDiagram
 | --- | --- |
 | `vault-core/` | Cryptography, local storage, recovery, synchronization, and conflict management |
 | `server/` | Axum HTTP server, device authentication, access management, and replication |
-| `desktop/` | Tauri desktop application and user interface |
+| `desktop/` | Tauri 2 desktop and mobile (Android) application and user interface |
 
 ## Technology Stack
 
 | Technology | Purpose |
 | --- | --- |
 | Rust | Core implementation and server |
-| Tauri 2 | Desktop application framework |
+| Tauri 2 | Desktop and mobile application framework |
 | HTML, CSS, JavaScript | User interface |
 | Axum 0.8 | HTTP API |
 | SeaORM 1.1 | Database access |
@@ -398,19 +398,50 @@ cargo run --locked -p pwdwallet-desktop
 
 Docker is not required for local development.
 
-### Option 2: Run the Server With Docker
+### Option 2: Run the Server With Docker (with Optional Tailscale Funnel HTTPS)
 
-Start the synchronization server using the provided
-Docker Compose configuration:
+The provided Docker Compose configuration runs `pwdwallet-server` alongside
+a `tailscale` Funnel sidecar that exposes a permanent public `https://` URL
+(with an automatic Let's Encrypt certificate) for mobile and remote devices.
+
+1. In the Tailscale admin console:
+   - Enable **MagicDNS** and **HTTPS Certificates** under **DNS**.
+   - Generate an auth key under **Settings → Keys** (non-ephemeral).
+2. Create a `.env` file from the template and set `TS_AUTHKEY`:
+
+```sh
+cp .env.example .env
+# Edit .env and set TS_AUTHKEY=tskey-auth-...
+```
+
+3. Start the stack:
 
 ```sh
 docker compose up -d
 ```
 
-The default exposed port is 3000. The original Compose
-configuration supports the PWDWALLET_PORT setting.
+4. Check the assigned permanent HTTPS URL:
 
-Server data is persisted in the vault-data Docker volume.
+```sh
+docker compose exec tailscale tailscale funnel status
+```
+
+If Funnel is not yet enabled on your tailnet, `tailscale funnel` will print
+a one-click URL to enable it. Once active, the server is reachable at:
+
+```text
+https://<TS_HOSTNAME>.<your-tailnet>.ts.net
+```
+
+The server is also exposed locally on `http://127.0.0.1:3000` (configurable
+via `PWDWALLET_PORT`). Server data is persisted in the `vault-data` Docker
+volume and Tailscale state in `tailscale-state`.
+
+To run **only** the local server container without Tailscale:
+
+```sh
+docker compose up -d server
+```
 
 Start the desktop application locally:
 
@@ -418,28 +449,61 @@ Start the desktop application locally:
 cargo run --locked -p pwdwallet-desktop
 ```
 
-For remote deployments, use an HTTPS reverse proxy.
-
 ### Connecting Physical Devices
 
-To make a native server accessible on a trusted local network:
+`vault-core` enforces `https://` for all non-loopback server URLs
+(plain `http://` is only permitted for `localhost`, `127.0.0.1`, and `::1`).
+
+- **Recommended (mobile / remote devices):** Use the Tailscale Funnel
+  sidecar in Option 2 (or any HTTPS reverse proxy with a publicly trusted
+  certificate) and enter `https://<TS_HOSTNAME>.<your-tailnet>.ts.net`
+  as the server URL.
+- **Local development without HTTPS:** Forward the local server port over
+  USB (`adb reverse tcp:3000 tcp:3000`) or SSH (`ssh -N -R 127.0.0.1:3001:127.0.0.1:3000 <device>`)
+  and connect to `http://127.0.0.1:<port>`.
+
+### Building and Running on Android
+
+The `desktop/` crate is configured as a Tauri 2 desktop and Android app
+(`desktop/gen/android/`).
+
+#### Android Prerequisites
+
+- Android SDK and NDK (e.g. NDK 27/28)
+- JDK 21 (`JAVA_HOME`)
+- Rust Android targets:
 
 ```sh
-PWDWALLET_BIND=0.0.0.0:3000 \
-cargo run --locked -p pwdwallet-server
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 ```
 
-Configure the clients using the server machine's LAN IP address,
-for example:
+- Tauri 2 CLI (`cargo install tauri-cli --version "^2"` or Node.js/`npx`)
+
+#### Build the APK
+
+Set `ANDROID_HOME`, `NDK_HOME`, and `JAVA_HOME` for your environment and build
+an `aarch64` (arm64-v8a) debug APK:
+
+```sh
+cd desktop
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 \
+ANDROID_HOME="$HOME/Android/Sdk" \
+NDK_HOME="$HOME/Android/Sdk/ndk/<ndk-version>" \
+npx -y @tauri-apps/cli@^2 android build --debug --apk --target aarch64
+```
+
+The APK is output to:
 
 ```text
-http://192.168.1.100:3000
+desktop/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
 
-The server must be reachable through the local firewall.
+#### Install and Launch via ADB
 
-Plain HTTP should only be used for controlled development
-and testing. Use HTTPS for real deployments.
+```sh
+adb install -r desktop/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+adb shell am start -n ch.unibas.pwdwallet/.MainActivity
+```
 
 ## Usage
 
@@ -596,7 +660,7 @@ Current limitations include:
   device identifiers and version vectors.
 - The current implementation assumes authorized devices follow
   the synchronization protocol.
-- Mobile applications are outside the current project scope.
+- Mobile support currently only includes Android. Requires Tailscale funnel setup.
 - Some unused legacy functions remain and produce compiler warnings.
 
 Do not use this prototype to store sensitive production credentials

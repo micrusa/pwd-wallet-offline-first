@@ -9,10 +9,9 @@ use crate::{
         AckItem, AckRequest, Challenge, DeviceAccessAction, DeviceAccessRequest,
         DeviceApprovalRequest, DeviceInfo, DeviceListReply, DeviceListRequest,
         DeviceRegistrationReply, DeviceRegistrationRequest, DeviceRenameRequest, DeviceRoleAction,
-        DeviceRoleRequest, EntryUpdate, SnapshotReply, SnapshotRequest, SyncReply, SyncRequest,
-        ack_message, device_access_message, device_approval_message, device_list_message,
-        device_registration_message, device_rename_message, device_role_message, snapshot_message,
-        sync_message,
+        DeviceRoleRequest, EntryUpdate, SyncReply, SyncRequest, ack_message, device_access_message,
+        device_approval_message, device_list_message, device_registration_message,
+        device_rename_message, device_role_message, sync_message,
     },
 };
 
@@ -90,6 +89,15 @@ impl Remote {
         allow_create: bool,
     ) -> Result<DeviceRegistrationReply> {
         let nonce = self.challenge().await?;
+        self.register_with_nonce(vault, allow_create, nonce).await
+    }
+
+    pub(super) async fn register_with_nonce(
+        &self,
+        vault: &Vault,
+        allow_create: bool,
+        nonce: [u8; 32],
+    ) -> Result<DeviceRegistrationReply> {
         let account_public_key = vault.signer.verifying_key().to_bytes();
         let device_public_key = vault.device_public_key()?;
 
@@ -116,35 +124,6 @@ impl Remote {
                     allow_create,
                     account_signature: vault.signer.sign(&message).to_vec(),
                     device_signature: device_signer.sign(&message).to_vec(),
-                }),
-        )
-        .await?
-        .json()
-        .await
-        .map_err(|_| Error::InvalidSnapshot)
-    }
-
-    pub(super) async fn snapshot(&self, vault: &Vault) -> Result<SnapshotReply> {
-        let nonce = self.challenge().await?;
-
-        let signature = vault
-            .device_signer
-            .as_ref()
-            .ok_or(Error::Crypto)?
-            .sign(&snapshot_message(
-                &vault.header.vault_id,
-                &vault.client_id,
-                &nonce,
-            )?);
-
-        self.send(
-            self.client
-                .post(self.endpoint("v1/snapshot"))
-                .json(&SnapshotRequest {
-                    vault_id: vault.header.vault_id.clone(),
-                    client_id: vault.client_id.clone(),
-                    nonce,
-                    signature: signature.to_vec(),
                 }),
         )
         .await?
