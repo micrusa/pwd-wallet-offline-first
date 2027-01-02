@@ -1,0 +1,36 @@
+% University of Basel — reusable project report
+\documentclass[runningheads,a4paper]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs,tabularx,longtable,multirow}
+\usepackage{mathtools,amssymb}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{pdfpages}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=numeric]{biblatex}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+\addbibresource{reportContent/sections/report.bib}
+\graphicspath{{reportContent/images/}}
+\lstset{basicstyle=\small\ttfamily,breaklines=true,frame=single}
+
+\input{metadata}
+\begin{document}
+\mainmatter
+\title{\protect\includegraphics[width=45mm]{UniBas_Logo_EN_Schwarz_RGB_65.pdf}\\[1em]\projecttitle}
+\titlerunning{\shortprojecttitle}
+\author{\projectauthors}
+\authorrunning{\shortauthors}
+\institute{University of Basel\\\coursename\\\Semester}
+\maketitle
+\input{reportContent/reportContent}
+\printbibliography[title={References}]
+\end{document}
